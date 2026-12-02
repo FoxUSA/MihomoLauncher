@@ -666,6 +666,30 @@ namespace MihomoLauncher.Services
         }
 
         // GET /connections, parsed; null = no answer (engine down / restarting).
+        // /connections' totals since the engine started (downloadTotal / uploadTotal, bytes) and
+        // how many connections are open now. Null when the engine doesn't answer. (EngineHealth)
+        public async Task<Tuple<long, long, int>> GetTotalsAsync(CancellationToken ct = default)
+        {
+            try
+            {
+                string json;
+                using (var http = NewClient(3))
+                using (var resp = await http.GetAsync(ApiBase + "/connections", ct).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode) return null;
+                    json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                }
+                long Num(string name)
+                {
+                    var m = System.Text.RegularExpressions.Regex.Match(json, "\"" + name + "\"\\s*:\\s*(\\d+)");
+                    long v;
+                    return m.Success && long.TryParse(m.Groups[1].Value, out v) ? v : 0;
+                }
+                return Tuple.Create(Num("downloadTotal"), Num("uploadTotal"), SplitConnections(json).Count());
+            }
+            catch { return null; }
+        }
+
         public async Task<List<ConnStat>> GetConnectionStatsAsync(CancellationToken ct = default)
         {
             try
@@ -699,6 +723,7 @@ namespace MihomoLauncher.Services
                         Direct = IsDirectChain(conn),
                         Start = StartOf(conn),
                     });
+                    ProcessPaths.Remember(list[list.Count - 1].ProcessPath);   // the log window's «Куда»
                 }
                 return list;
             }

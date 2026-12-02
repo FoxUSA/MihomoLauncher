@@ -6,7 +6,7 @@
                  Title="{DynamicResource Set_Title}"
                  Width="950" Height="640"
                  MinWidth="820" MinHeight="480"
-                 WindowStartupLocation="CenterScreen"
+                 WindowStartupLocation="CenterOwner"
                  ResizeMode="CanResize"
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="None"
@@ -110,10 +110,11 @@
                  the «VPN» and «+» buttons on the main screen now (ListsWindow). -->
 
             <!-- ============ TAB 2: Mihomo (engine + diagnostics) ============ -->
-            <TabItem Header="Mihomo" Style="{StaticResource CardTabItemStyle}">
+            <TabItem x:Name="TabMihomo" Header="Mihomo" Style="{StaticResource CardTabItemStyle}">
                 <ScrollViewer Margin="4,10,0,4" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
                 <Grid Margin="0,0,10,0" MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -146,7 +147,7 @@
                                        TextWrapping="Wrap" Margin="0,0,0,9" />
 
                             <TextBlock Text="{DynamicResource Set_MihomoWorkDir}" FontSize="13" Margin="0,0,0,2" />
-                            <Grid Margin="0,0,0,10">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -154,40 +155,92 @@
                                 <ui:TextBox x:Name="TxtMihomoWorkDir" Grid.Column="0" FontSize="13" />
                                 <ui:Button Grid.Column="1" Content="{DynamicResource Set_BtnBrowse}" Margin="6,0,0,0" Click="OnBrowseWorkDir" />
                             </Grid>
+                        </StackPanel>
+                    </ui:Card>
 
-                            <StackPanel Orientation="Horizontal">
-                                <ui:Button x:Name="BtnSetupMihomo" Content="{DynamicResource Set_BtnSetupMihomo}"
-                                           HorizontalAlignment="Left" Click="OnSetupMihomo">
-                                    <ui:Button.Icon>
-                                        <ui:SymbolIcon Symbol="ShieldKeyhole24" />
-                                    </ui:Button.Icon>
-                                </ui:Button>
-                                <TextBlock x:Name="LblMihomoStatus" Margin="12,0,0,0" FontSize="13"
-                                           FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Text="" />
+                    <!-- «Настройка движка» across the whole tab, «Состояние движка» under it across the
+                         whole tab (2026-11-28: «вытяни на всю длину … графики длиннее»); then the
+                         firewall | Режим RDP as two equal blocks. -->
+                    <StackPanel Grid.Row="2" Margin="0,0,0,8">
+                        <ui:Card Padding="14" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="{DynamicResource Set_SetupTitle}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                <TextBlock Text="{DynamicResource Set_SetupHint}" FontSize="12" Opacity="0.6" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:Button x:Name="BtnSetupMihomo" Content="{DynamicResource Set_BtnSetupMihomo}"
+                                               HorizontalAlignment="Left" Click="OnSetupMihomo">
+                                        <ui:Button.Icon>
+                                            <ui:SymbolIcon Symbol="ShieldKeyhole24" />
+                                        </ui:Button.Icon>
+                                    </ui:Button>
+                                    <TextBlock x:Name="LblMihomoStatus" Margin="12,0,0,0" FontSize="13" VerticalAlignment="Center"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" Text="" />
+                                </StackPanel>
                             </StackPanel>
+                        </ui:Card>
+                        <!-- «Состояние движка» (2026-11-28): a pill «● Работает 3 ч 12 мин», four charts
+                             two by two in the «Здоровье сервера» style (TimeChart: scale, time along the
+                             bottom, the peak's diamond, hover = time and value) and a few lines — tunnel,
+                             totals since the engine started, restarts. Filled every 2 s while this tab is on
+                             screen (SettingsWindow.EngineStatus.cs, EngineHealth). Not running / not
+                             installed: just LblDiagEngine, as before. -->
+                        <ui:Card Padding="14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <TextBlock Text="{DynamicResource Set_EngineStatus}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <Border x:Name="EsPill" HorizontalAlignment="Right" CornerRadius="11" Padding="9,2,10,3" Visibility="Collapsed">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Ellipse x:Name="EsDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,1,6,0" />
+                                            <TextBlock x:Name="EsPillText" FontSize="12" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <TextBlock x:Name="LblDiagEngine" FontSize="13" TextWrapping="Wrap" Text="—" />
+                                <StackPanel x:Name="EsPanel" Visibility="Collapsed">
+                                    <!-- One row of four (2026-11-28: «графики в один ряд»), low — the window stays short. -->
+                                    <UniformGrid x:Name="EsKpis" Columns="4" Rows="1" Margin="-3,0,-3,0" />
+                                    <UniformGrid x:Name="EsRows" Columns="2" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </ui:Card>
+                    </StackPanel>
 
-                            <!-- Firewall kill-switch: the protection that keeps working when the
-                                 engine does not. -->
-                            <ui:ToggleSwitch x:Name="SwitchFirewall" Margin="0,14,0,0"
-                                             Content="{DynamicResource Set_FirewallLabel}" />
-                            <TextBlock Text="{DynamicResource Set_FirewallHint}" FontSize="12"
-                                       Opacity="0.6" TextWrapping="Wrap" Margin="0,3,0,0" />
-                            <TextBlock x:Name="LblFirewallStatus" FontSize="12" FontWeight="SemiBold"
-                                       TextWrapping="Wrap" Margin="0,4,0,0" Text="" />
-                        </StackPanel>
-                    </ui:Card>
-
-                    <!-- Engine status -->
-                    <ui:Card Grid.Row="2" Padding="14" Margin="0,0,0,8">
-                        <StackPanel>
-                            <TextBlock Text="{DynamicResource Set_EngineStatus}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" />
-                            <TextBlock x:Name="LblDiagEngine" FontSize="13" TextWrapping="Wrap" Text="—" />
-                        </StackPanel>
-                    </ui:Card>
+                    <Grid Grid.Row="3" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Firewall kill-switch: the protection that keeps working when the engine
+                             does not. The label wraps: half the tab is too narrow for it on one line. -->
+                        <ui:Card Grid.Column="0" Padding="14" VerticalAlignment="Stretch" VerticalContentAlignment="Top">
+                            <StackPanel>
+                                <ui:ToggleSwitch x:Name="SwitchFirewall" HorizontalAlignment="Stretch">
+                                    <TextBlock Text="{DynamicResource Set_FirewallLabel}" TextWrapping="Wrap" />
+                                </ui:ToggleSwitch>
+                                <TextBlock Text="{DynamicResource Set_FirewallHint}" FontSize="12"
+                                           Opacity="0.6" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <TextBlock x:Name="LblFirewallStatus" FontSize="12" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" Margin="0,4,0,0" Text="" />
+                            </StackPanel>
+                        </ui:Card>
+                        <!-- Режим RDP (2026-11-28, moved here from the main screen's top row; while it
+                             is on, a window of its own with the countdown — Views/RdpWindow). Applied
+                             with «Сохранить», like the firewall switch. -->
+                        <ui:Card Grid.Column="2" Padding="14" VerticalAlignment="Stretch" VerticalContentAlignment="Top">
+                            <StackPanel>
+                                <ui:ToggleSwitch x:Name="SwitchRdp" HorizontalAlignment="Stretch">
+                                    <TextBlock Text="{DynamicResource Set_RdpLabel}" TextWrapping="Wrap" />
+                                </ui:ToggleSwitch>
+                                <TextBlock Text="{DynamicResource Set_RdpHint}" FontSize="12"
+                                           Opacity="0.6" TextWrapping="Wrap" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </ui:Card>
+                    </Grid>
 
                     <!-- Active routes -->
-                    <TextBlock Grid.Row="3" Text="{DynamicResource Set_NowViaTunnel}" FontSize="14" FontWeight="SemiBold" Margin="2,4,0,4" />
-                    <ui:Card Grid.Row="4" Padding="6" Margin="0,0,0,8">
+                    <TextBlock Grid.Row="4" Text="{DynamicResource Set_NowViaTunnel}" FontSize="14" FontWeight="SemiBold" Margin="2,4,0,4" />
+                    <ui:Card Grid.Row="5" Padding="6" Margin="0,0,0,8">
                         <Grid>
                             <!-- Looks like the rules list (ListsWindow.GridApps, 2026-11-22): the shared styles
                                  as they are. The old fixed widths (180/200/170/180/110) kept as shares of the
@@ -230,7 +283,7 @@
                     </ui:Card>
 
                     <!-- Applied config — opens in a separate window -->
-                    <StackPanel Grid.Row="5" Orientation="Horizontal" Margin="2,4,0,0">
+                    <StackPanel Grid.Row="6" Orientation="Horizontal" Margin="2,4,0,0">
                         <ui:Button x:Name="BtnShowConfig" Content="{DynamicResource Set_BtnShowConfig}" Click="OnShowConfig">
                             <ui:Button.Icon>
                                 <ui:SymbolIcon Symbol="DocumentText24" />
@@ -381,13 +434,11 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="{DynamicResource Upd_ItemApp}" FontSize="15" FontWeight="SemiBold" />
                                 <TextBlock x:Name="LblAppInfo" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Margin="0,3,0,0" Text="—" />
-                                <StackPanel Orientation="Horizontal" Margin="0,9,0,0">
-                                    <TextBlock Text="{DynamicResource Upd_CheckEvery}" VerticalAlignment="Center" FontSize="12" />
-                                    <ui:TextBox x:Name="TxtAppPeriod" Width="72" MaxLength="4" Margin="8,0,6,0" FontSize="13"
-                                                ClearButtonEnabled="False" TextAlignment="Center"
-                                                VerticalContentAlignment="Center" />
-                                    <TextBlock Text="{DynamicResource Upd_Days}" VerticalAlignment="Center" FontSize="12" />
-                                </StackPanel>
+                                <!-- No period box any more (2026-12-02): the launcher is asked at every
+                                     start and every 6 h — the line only says so. Same height as the
+                                     box row of the other cards (32), so the cards stay level. -->
+                                <TextBlock Text="{DynamicResource Upd_AppCheckAuto}" FontSize="12" Margin="0,9,0,0"
+                                           MinHeight="32" VerticalAlignment="Center" Padding="0,8,0,0" TextWrapping="Wrap" />
                             </StackPanel>
                             <ui:Button Grid.Column="1" x:Name="BtnUpdateApp" Content="{DynamicResource Upd_BtnCheck}"
                                        VerticalAlignment="Center" MinWidth="180" Click="OnUpdateApp" />
@@ -496,19 +547,26 @@
                             </Grid>
                             <TextBlock x:Name="LblConfigPathHint" FontSize="11" Opacity="0.6" TextWrapping="Wrap" Text="" />
 
-                            <Separator Margin="0,14,0,10" Style="{DynamicResource SectionSeparatorStyle}" />
+                            <!-- Plain 1 px lines, not Separator: WPF-UI's Separator adds ~25 px of its
+                                 own around the line, and its CheckBox has Padding 11,5,11,6 and
+                                 MinHeight 32 (measured 2026-11-28) — the big gaps and the box set in
+                                 from the text above. Now: 12 above and below each line, the box flush
+                                 with the headings, the hint under the checkbox's words (20 + 8). -->
+                            <Border Height="1" Margin="0,12,0,12" Background="{DynamicResource Theme.CardBorder}" />
 
                             <CheckBox x:Name="ChkAutostart"
                                       FontSize="13"
+                                      Padding="0" MinHeight="0"
+                                      HorizontalAlignment="Left"
                                       HorizontalContentAlignment="Stretch">
                                 <TextBlock Text="{DynamicResource Set_Autostart}"
                                            TextWrapping="Wrap" VerticalAlignment="Center" />
                             </CheckBox>
                             <TextBlock Text="{DynamicResource Set_AutostartHint}"
                                        FontSize="11" Opacity="0.6" TextWrapping="Wrap"
-                                       Margin="28,2,0,0" />
+                                       Margin="28,3,0,0" />
 
-                            <Separator Margin="0,14,0,10" Style="{DynamicResource SectionSeparatorStyle}" />
+                            <Border Height="1" Margin="0,12,0,12" Background="{DynamicResource Theme.CardBorder}" />
 
                             <TextBlock Text="{DynamicResource Lock_SetTitle}" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,4" />
                             <TextBlock Text="{DynamicResource Lock_SetDesc}"

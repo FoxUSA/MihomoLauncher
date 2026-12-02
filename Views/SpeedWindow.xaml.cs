@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Input;
 using MihomoLauncher.Services;
@@ -97,7 +97,7 @@ namespace MihomoLauncher.Views
             root.Measure(new Size(root.ActualWidth > 0 ? root.ActualWidth : width, double.PositiveInfinity));
             // + the 1-px window frame top and bottom (2026-11-23: was +12, as UiHelpers.FitHeightToContent
             // has — under the buttons that showed as a band twice as tall as in Settings).
-            double h = Math.Min(root.DesiredSize.Height + 2, SystemParameters.WorkArea.Height);
+            double h = Math.Min(root.DesiredSize.Height + 2, UiHelpers.WorkArea(this).Height);
             if (h <= 120) return;
             SizeToContent = SizeToContent.Manual;
             MinHeight = 0;
@@ -106,7 +106,7 @@ namespace MihomoLauncher.Views
             MinHeight = MaxHeight = h;
             // Width: never under the designed one, up to the screen.
             MinWidth = _baseWidth;
-            MaxWidth = Math.Max(_baseWidth, SystemParameters.WorkArea.Width);
+            MaxWidth = Math.Max(_baseWidth, UiHelpers.WorkArea(this).Width);
         }
 
         private double _baseWidth = 960;

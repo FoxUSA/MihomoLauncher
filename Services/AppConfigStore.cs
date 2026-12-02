@@ -95,6 +95,11 @@ namespace MihomoLauncher.Services
         // Tiles pulled out of the window (2026-11-25): each in its own always-on-top window, where
         // it was left; reopened at start. Closed by its ✕ or by dropping it back on the window.
         public List<DetachedTile> DetachedTiles { get; set; } = new List<DetachedTile>();
+        // Where the Режим RDP window was dragged to (2026-11-28, Views/RdpWindow), screen DIP of its
+        // top-left. Not placed yet → it opens above the main window, at its right edge.
+        public bool RdpPlatePlaced { get; set; }
+        public double RdpPlateX { get; set; }
+        public double RdpPlateY { get; set; }
         // How many times the «a tile can be pulled out» hint was shown (the first 3 grabs).
         public int TileDetachHints { get; set; }
 

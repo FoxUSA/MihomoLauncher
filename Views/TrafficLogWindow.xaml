@@ -133,9 +133,11 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <ui:TextBox x:Name="TxtSearch" Grid.Column="0" FontSize="13"
                             PlaceholderText="{DynamicResource Log_SearchPlaceholder}"
+                            svc:PasteButton.IsEnabled="True"
                             TextChanged="OnSearchChanged" KeyDown="OnSearchKeyDown">
                     <ui:TextBox.Icon>
                         <ui:SymbolIcon Symbol="Search24" />
@@ -147,23 +149,16 @@
                         <ui:SymbolIcon Symbol="Globe24" />
                     </ui:Button.Icon>
                 </ui:Button>
+                <!-- «Выбрать ▾»: the rule editor's pickers (template, program, process, folder,
+                     Store) — the pick goes into the field and is explained (2026-11-27). -->
+                <ui:Button x:Name="BtnPick" Grid.Column="2" Margin="8,0,0,0"
+                           Content="{DynamicResource Log_Pick}" ToolTip="{DynamicResource Log_PickTip}"
+                           Click="OnPickMenu">
+                    <ui:Button.Icon>
+                        <ui:SymbolIcon Symbol="ChevronDown24" />
+                    </ui:Button.Icon>
+                </ui:Button>
             </Grid>
-            <Border x:Name="ExplainBox" Margin="0,8,0,0" Padding="10,6" CornerRadius="6"
-                    Background="{DynamicResource Theme.CardBg}"
-                    BorderBrush="{DynamicResource Theme.CardBorder}" BorderThickness="1"
-                    Visibility="Collapsed">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <TextBox x:Name="TxtExplain" Grid.Row="0" IsReadOnly="True" TextWrapping="Wrap"
-                             FontSize="12.5" BorderThickness="0" Background="Transparent" Padding="0"
-                             MaxHeight="240" VerticalScrollBarVisibility="Auto" />
-                    <TextBlock x:Name="LblFound" Grid.Row="1" Margin="0,4,0,0" FontSize="11" Opacity="0.6"
-                               TextWrapping="Wrap" Text="" />
-                </Grid>
-            </Border>
         </StackPanel>
 
         <!-- The table's well (2026-11-22 colour standard); the conflict cards sit on it raised. -->
@@ -174,13 +169,34 @@
                 BorderThickness="1"
                 ClipToBounds="True">
             <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <!-- The search's answer (2026-11-28): inside this same well, above the rows it
+                 matched — not a box of its own. Cleared search → collapsed, the well as before.
+                 «Содержится в плитках»: tile chips (click = its editor, not modal) and template
+                 links (click = the list in the browser), built in code. -->
+            <Border x:Name="ExplainBox" Grid.Row="0" Margin="10,10,10,10" Padding="16,12,16,12" CornerRadius="8"
+                    Background="{DynamicResource Theme.CardBg}"
+                    BorderBrush="{DynamicResource Theme.CardBorder}" BorderThickness="1"
+                    Visibility="Collapsed">
+                <StackPanel>
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="InTilesPanel" />
+                    </ScrollViewer>
+                    <TextBlock x:Name="LblFound" Margin="0,10,0,0" FontSize="12.5"
+                               Foreground="{DynamicResource Theme.TextMuted}"
+                               TextWrapping="Wrap" Text="" />
+                </StackPanel>
+            </Border>
             <!-- «Конфликт URL»: cards built in code (RenderConflicts), in place of the table. -->
-            <ScrollViewer x:Name="ConflictsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="ConflictsView" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel x:Name="ConflictsList" Margin="0,0,0,10" />
             </ScrollViewer>
             <!-- RowHeight NaN: the shared grid style fixes rows at 26, this one lets them grow. -->
-            <DataGrid x:Name="Grid" Margin="-1,-1,-1,0" svc:FrameClip.Radius="7"
+            <DataGrid x:Name="Grid" Grid.Row="1" Margin="-1,-1,-1,0" svc:FrameClip.Radius="7"
                       Style="{StaticResource AppDataGridStyle}"
                       RowStyle="{StaticResource LogRowStyle}"
                       CellStyle="{StaticResource LogCellStyle}"
@@ -227,10 +243,29 @@
                                 <StackPanel>
                                     <TextBlock Text="{Binding HostText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                ToolTip="{Binding HostText}" />
-                                    <TextBlock FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                                    <TextBlock FontSize="12.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource Theme.TextMuted}">
                                         <Run Text="{Binding ProcessName, Mode=OneWay}" />
                                         <Run Text="{Binding RuleLine, Mode=OneWay}" />
+                                    </TextBlock>
+                                    <!-- Where the program lives; click = Explorer on it (2026-11-27). -->
+                                    <TextBlock Text="{Binding ProcessDir, Mode=OneWay}" FontSize="12" Margin="0,2,0,0"
+                                               TextTrimming="CharacterEllipsis" Cursor="Hand"
+                                               ToolTip="{Binding ProcessPath, Mode=OneWay}"
+                                               Foreground="{DynamicResource Theme.TextMuted}"
+                                               MouseLeftButtonUp="OnProcessPathClick">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ProcessDir}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="TextDecorations" Value="Underline" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
                                     </TextBlock>
                                 </StackPanel>
                             </DataTemplate>

@@ -86,6 +86,14 @@ namespace MihomoLauncher.Services
             }
         }
 
+        // Has the launcher listed this card (by its interface GUID) before? A virtual machine's card
+        // (NetCards.List) stays a card once it was one, even while it has no gateway.
+        public static bool Knows(string guid)
+        {
+            if (string.IsNullOrEmpty(guid)) return false;
+            lock (_lock) return Load().Any(e => string.Equals(e.Guid, guid, StringComparison.OrdinalIgnoreCase));
+        }
+
         // The card that once carried this name — the latest one to have it.
         private static Entry ByName(string name)
         {

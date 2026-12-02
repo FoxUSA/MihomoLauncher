@@ -105,7 +105,7 @@ namespace MihomoLauncher.Services
             var addr = CardAddress(cardName);
             if (addr == null) { r.Error = "no address"; return r; }
             r.LocalIp = addr.Item1.ToString();
-            if (servers == null || servers.Count == 0) { r.Error = "api.byfox.dev not resolved"; return r; }
+            if (servers == null || servers.Count == 0) { r.Error = Host + " not resolved"; return r; }
 
             string host = Host, path = Path;
             bool redirected = false;

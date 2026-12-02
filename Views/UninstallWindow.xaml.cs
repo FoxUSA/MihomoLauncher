@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -154,7 +154,7 @@ namespace MihomoLauncher.Views
                 if (root == null) return;
                 double width = root.ActualWidth > 0 ? root.ActualWidth : (ActualWidth > 0 ? ActualWidth : Width);
                 root.Measure(new Size(width, double.PositiveInfinity));
-                double h = Math.Min(root.DesiredSize.Height + 12, SystemParameters.WorkArea.Height);
+                double h = Math.Min(root.DesiredSize.Height + 12, UiHelpers.WorkArea(this).Height);
                 if (h <= 120) return;
                 SizeToContent = SizeToContent.Manual;
                 Height = h;

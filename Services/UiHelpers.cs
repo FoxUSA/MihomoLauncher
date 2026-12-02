@@ -52,6 +52,69 @@ namespace MihomoLauncher.Services
             catch { }
         }
 
+        // The work area (DIP) of the monitor `w` is on — or, before it has a handle, the monitor of
+        // its owner / the main window. WPF's SystemParameters.WorkArea is the PRIMARY monitor only:
+        // a window on the second screen was sized by the first one's height (2026-11-28).
+        public static Rect WorkArea(Window w)
+        {
+            try
+            {
+                Window basis = w;
+                var hwnd = w == null ? IntPtr.Zero : new WindowInteropHelper(w).Handle;
+                if (hwnd == IntPtr.Zero && w?.Owner != null) { basis = w.Owner; hwnd = new WindowInteropHelper(basis).Handle; }
+                if (hwnd == IntPtr.Zero && Application.Current?.MainWindow != null) { basis = Application.Current.MainWindow; hwnd = new WindowInteropHelper(basis).Handle; }
+                if (hwnd == IntPtr.Zero) return SystemParameters.WorkArea;
+                var wa = System.Windows.Forms.Screen.FromHandle(hwnd).WorkingArea;
+                var dpi = VisualTreeHelper.GetDpi(basis);
+                return new Rect(wa.Left / dpi.DpiScaleX, wa.Top / dpi.DpiScaleY, wa.Width / dpi.DpiScaleX, wa.Height / dpi.DpiScaleY);
+            }
+            catch { return SystemParameters.WorkArea; }
+        }
+
+        // «Как принято» for every window opened from another one (2026-11-28): centred over its
+        // owner. WPF centres it once, at the size it has when shown; most of our windows then fit
+        // themselves to their content (Settings to its tab, the rule editor, the lists…) and grew
+        // downwards from there — no longer centred. So while a window is opening (from Loaded until
+        // it has been drawn and the UI is idle) every size change re-centres it over the owner;
+        // after that a size change keeps its place and only KeepOnScreen pulls it back onto its
+        // monitor. App registers this for all windows; only CenterOwner windows with an owner.
+        private static readonly DependencyProperty OpeningProperty =
+            DependencyProperty.RegisterAttached("Opening", typeof(bool), typeof(UiHelpers), new PropertyMetadata(false));
+
+        public static void BeginOpening(Window w)
+        {
+            if (w == null || w.Owner == null || w.WindowStartupLocation != WindowStartupLocation.CenterOwner) return;
+            w.SetValue(OpeningProperty, true);
+            CenterOnOwner(w);
+            EventHandler done = null;
+            done = (s, e) =>
+            {
+                w.ContentRendered -= done;
+                w.Dispatcher.BeginInvoke(new Action(() => w.SetValue(OpeningProperty, false)), DispatcherPriority.ApplicationIdle);
+            };
+            w.ContentRendered += done;
+        }
+
+        // App: every window's SizeChanged, before KeepOnScreenSoon.
+        public static void RecenterIfOpening(Window w)
+        {
+            if (w != null && (bool)w.GetValue(OpeningProperty)) CenterOnOwner(w);
+        }
+
+        private static void CenterOnOwner(Window w)
+        {
+            try
+            {
+                var o = w.Owner;
+                if (o == null || !o.IsVisible || o.WindowState == WindowState.Minimized || w.WindowState != WindowState.Normal) return;
+                double ow = o.ActualWidth, oh = o.ActualHeight, ww = w.ActualWidth > 0 ? w.ActualWidth : w.Width, wh = w.ActualHeight > 0 ? w.ActualHeight : w.Height;
+                if (double.IsNaN(ww) || double.IsNaN(wh) || ow <= 0 || oh <= 0) return;
+                w.Left = o.Left + (ow - ww) / 2;
+                w.Top = o.Top + (oh - wh) / 2;
+            }
+            catch { }
+        }
+
         // After a size change (App: every window's SizeChanged), once the new size has applied —
         // one pending call per window. Only a shown, normal window; a drag of its edge by the person
         // is clamped to the screen the same way.

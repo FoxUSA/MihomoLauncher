@@ -86,7 +86,7 @@ namespace MihomoLauncher.Views
         private int _killSecondsLeft;
         private bool _killRunning;
         // Guards the safe-mode switch handler against re-entrancy when we set IsChecked in code.
-        private bool _suppressSafeModeEvent;
+        private RdpWindow _rdpWin;               // Режим RDP's own always-on-top window, while it is on
 
         // Engine watchdog. mihomo is a separate elevated process, and it does go away under
         // us — killed, wedged, or left alive with TUN down by a shutdown whose /End didn't
@@ -161,6 +161,22 @@ namespace MihomoLauncher.Views
             InitializeComponent();
             _autostart = autostart;
             _hidden = autostart;
+
+            // Where it was when it was closed (DataUser\window.txt, 2026-11-28). First start or no
+            // file: centred, as before. A screen gone since — BringOnScreen / KeepOnScreen.
+            var place = WindowPlace.Load();
+            if (place.HasValue)
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = place.Value.X;
+                Top = place.Value.Y;
+            }
+            // Kept as it moves too (a second after the last move), so a crash or a killed process
+            // does not lose it.
+            var placeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            placeTimer.Tick += (s0, e0) => { placeTimer.Stop(); RememberPlace(); };
+            LocationChanged += (s0, e0) => { if (IsLoaded) { placeTimer.Stop(); placeTimer.Start(); } };
+            Loaded += (s0, e0) => BringOnScreen();
 
             _config = AppConfigStore.Load();
             // «Авто-папка программы» (2026-11-23): before anything builds an engine config, so the
@@ -342,6 +358,7 @@ namespace MihomoLauncher.Views
                 // Check for updates in the background; reveal the button if any is available.
                 try { await CheckForUpdatesAsync().ConfigureAwait(true); }
                 catch (Exception ex) { Log.Error("update-check", ex); }
+                StartUpdateTimer();
 
                 // Every start — at logon or by hand — brings back exactly what was on when the
                 // launcher last closed (or the machine went down): the «ON» button is gone
@@ -363,6 +380,7 @@ namespace MihomoLauncher.Views
 
             Closing += (s, e) =>
             {
+                RememberPlace();   // to the tray or out — next time it opens here
                 if (!_allowClose)
                 {
                     e.Cancel = true;
@@ -410,6 +428,7 @@ namespace MihomoLauncher.Views
             {
                 UpdateLangButton();
                 SyncDnsButton();
+                UpdateConflictIcon();
                 UpdateKillTimerUi();
                 UpdateTrayText();
                 if (_state == UiState.Idle) SetState(UiState.Idle);
@@ -454,8 +473,9 @@ namespace MihomoLauncher.Views
             catch (Exception ex) { Log.Error("open-website", ex); }
         }
 
-        // Title-bar log: the engine's live verdict list — what it blocked and why. Modeless, so
+        // «Журнал»: the engine's live verdict list — what it blocked and why. Modeless, so
         // the user can keep clicking around (and reproduce the block) while watching it.
+        // Red («Конфликт») — straight onto the «Конфликт URL» tab.
         private void OnOpenLog(object sender, RoutedEventArgs e)
         {
             if (_config == null) return;
@@ -464,8 +484,13 @@ namespace MihomoLauncher.Views
                 // The feed runs from startup (see EngineLogStore.Start in Loaded), so the window
                 // opens already showing what happened BEFORE the user thought to look.
                 if (!EngineLogStore.Instance.IsRunning) EngineLogStore.Instance.Start(_config);
-                if (_logWindow != null && _logWindow.IsLoaded) { _logWindow.Activate(); return; }
-                _logWindow = new TrafficLogWindow(_config) { Owner = this };
+                bool conflicts = sender == BtnJournal && _journalConflict;
+                if (_logWindow != null && _logWindow.IsLoaded)
+                {
+                    if (conflicts) _logWindow.ShowConflicts(); else _logWindow.Activate();
+                    return;
+                }
+                _logWindow = new TrafficLogWindow(_config, conflicts) { Owner = this };
                 _logWindow.Closed += (s2, e2) => _logWindow = null;
                 _logWindow.Show();
             }
@@ -483,11 +508,10 @@ namespace MihomoLauncher.Views
 
         // ---------- "Remote desktop session" safe mode ----------
 
-        // User flipped the main-screen switch: persist it and start/stop monitoring.
-        private void OnSafeModeToggle(object sender, RoutedEventArgs e)
+        // The switch on the RDP window was flipped off: persist it and stop monitoring.
+        private void SetSafeModeByUser(bool on)
         {
-            if (_suppressSafeModeEvent) return;
-            bool on = SwitchSafeMode.IsChecked == true;
+            if (_config.RemoteDesktopSafeMode == on) return;
             _config.RemoteDesktopSafeMode = on;
             try { AppConfigStore.Save(_config); } catch (Exception ex) { Log.Error("safemode-save", ex); }
             if (on) StartSafeMode(); else StopSafeMode();
@@ -523,14 +547,10 @@ namespace MihomoLauncher.Views
             UpdateKillTimerUi();
         }
 
-        // Reflect the persisted safe-mode flag on the switch + monitor without firing the
-        // user-toggle handler. Called at startup and after Settings / the install prompt.
+        // Reflect the persisted safe-mode flag on the monitor + the RDP window. Called at startup
+        // and after Settings / the install prompt.
         private void SyncSafeModeUi()
         {
-            _suppressSafeModeEvent = true;
-            try { SwitchSafeMode.IsChecked = _config.RemoteDesktopSafeMode; } catch { }
-            _suppressSafeModeEvent = false;
-
             if (_config.RemoteDesktopSafeMode) { if (!_killRunning) StartSafeMode(); }
             else { if (_killRunning) StopSafeMode(); }
             UpdateKillTimerUi();
@@ -615,6 +635,7 @@ namespace MihomoLauncher.Views
                     if (await _mihomo.WaitApiReachableAsync(EngineStartWaitSeconds).ConfigureAwait(true))
                     {
                         ReapplyLiveConfig();
+                        EngineHealth.NoteRestart("лишние движки");
                         Log.Info("Лишние движки убраны, маршруты перезаписаны.");
                         StatusFoot.Text = Loc.T("Main_FootEngineRestored");
                         UpdateTrayText();
@@ -643,6 +664,7 @@ namespace MihomoLauncher.Views
                         if (await _mihomo.WaitApiReachableAsync(EngineStartWaitSeconds).ConfigureAwait(true))
                         {
                             ReapplyLiveConfig();
+                            EngineHealth.NoteRestart("TUN не поднялся");
                             Log.Info("Движок перезапущен, маршруты перезаписаны.");
                             StatusFoot.Text = Loc.T("Main_FootEngineRestored");
                             UpdateTrayText();
@@ -658,7 +680,7 @@ namespace MihomoLauncher.Views
                     // and in that state everything leaves through the physical adapter with the
                     // real IP on it while the tiles stay green.
                     var device = await _mihomo.GetTunDeviceAsync().ConfigureAwait(true);
-                    if (!string.IsNullOrEmpty(device)) _tunDevice = device;
+                    if (!string.IsNullOrEmpty(device)) { _tunDevice = device; EngineHealth.TunDevice = device; }
                     var verdict = RouteGuard.Check(device);
                     NoteFirewallState(verdict != RouteGuard.Verdict.Bypassing);
                     if (verdict == RouteGuard.Verdict.Bypassing)
@@ -696,6 +718,7 @@ namespace MihomoLauncher.Views
             {
                 ReapplyLiveConfig();
                 _engineLost = false;
+                EngineHealth.NoteRestart("движок не отвечал");
                 Log.Info("Движок поднят заново, маршруты перезаписаны.");
                 StatusFoot.Text = Loc.T("Main_FootEngineRestored");
                 UpdateTrayText();
@@ -1126,9 +1149,10 @@ namespace MihomoLauncher.Views
             catch (Exception ex) { Log.Error("safemode-kill", ex); }
         }
 
-        private async void OnKillTimerHelp(object sender, MouseButtonEventArgs e)
+        private async void ShowKillTimerHelp()
         {
-            e.Handled = true;
+            // The dialog lives in the main window: bring it up first (it may be in the tray).
+            try { if (!IsVisible) Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal; Activate(); } catch { }
             await ShowDialog(Loc.T("Main_KillTimerHelpTitle"), Loc.T("Main_KillTimerHelpBody")).ConfigureAwait(true);
         }
 
@@ -1136,18 +1160,72 @@ namespace MihomoLauncher.Views
         {
             try
             {
-                KillCountdown.Text = FormatMmSs(_killSecondsLeft);
-                // Off: just the name. On: just the countdown — the name is what you switched on.
+                // While the mode is ON it has a window of its own, always on top (2026-11-28,
+                // RdpWindow): the countdown and the switch that turns it off. Off — no window.
                 bool on = _config?.RemoteDesktopSafeMode == true;
-                var cd = on ? Visibility.Visible : Visibility.Collapsed;
-                if (KillCountdown.Visibility != cd)
+                if (on)
                 {
-                    KillCountdown.Visibility = cd;
-                    KillLabel.Visibility = on || _topIconsOnly ? Visibility.Collapsed : Visibility.Visible;
-                    RecalcHeight();   // re-checks that the row fits the window
+                    if (_rdpWin == null) OpenRdpWindow();
+                    _rdpWin?.SetCountdown(FormatMmSs(_killSecondsLeft));
+                }
+                else if (_rdpWin != null)
+                {
+                    var w = _rdpWin;
+                    _rdpWin = null;
+                    try { w.Close(); } catch (Exception ex) { Log.Error("rdp-window-close", ex); }
                 }
             }
             catch { }
+        }
+
+        private void OpenRdpWindow()
+        {
+            try
+            {
+                var w = new RdpWindow { WindowStartupLocation = WindowStartupLocation.Manual };
+                w.TurnOff = () => SetSafeModeByUser(false);
+                w.Help = ShowKillTimerHelp;
+                w.Moved = win =>
+                {
+                    _config.RdpPlateX = Math.Round(win.Left, 1);
+                    _config.RdpPlateY = Math.Round(win.Top, 1);
+                    _config.RdpPlatePlaced = true;
+                    try { AppConfigStore.Save(_config); } catch (Exception ex) { Log.Error("rdp-window-save", ex); }
+                };
+                w.Closed += (s, e) => { if (_rdpWin == w) _rdpWin = null; };
+                _rdpWin = w;
+                if (_config.RdpPlatePlaced)
+                {
+                    w.Left = _config.RdpPlateX;
+                    w.Top = _config.RdpPlateY;
+                    w.Show();
+                }
+                else
+                {
+                    // The first time: above the main window, its right edge on the window's right
+                    // edge, 8 DIP over its top. No room above (the window at the top of the screen)
+                    // → as high as the screen allows. The main window hidden (tray, autostart) → the
+                    // top right of the work area.
+                    w.Left = -10000; w.Top = -10000;
+                    w.Show();
+                    w.UpdateLayout();
+                    var wa = UiHelpers.WorkArea(this);
+                    double x, y;
+                    if (IsVisible && WindowState != WindowState.Minimized)
+                    {
+                        x = Left + ActualWidth - w.ActualWidth;
+                        y = Math.Max(wa.Top + 8, Top - w.ActualHeight - 8);
+                    }
+                    else
+                    {
+                        x = wa.Right - w.ActualWidth - 16;
+                        y = wa.Top + 16;
+                    }
+                    w.Left = x; w.Top = y;
+                }
+                UiHelpers.KeepOnScreen(w);   // a screen gone since: back onto one that is there
+            }
+            catch (Exception ex) { Log.Error("rdp-window", ex); }
         }
 
         private static string FormatMmSs(int s)
@@ -1284,6 +1362,18 @@ namespace MihomoLauncher.Views
             }
         }
 
+        // The window's top-left now (its normal place when it is minimized) → DataUser\window.txt.
+        private void RememberPlace()
+        {
+            try
+            {
+                if (!IsLoaded) return;
+                if (WindowState == WindowState.Normal) WindowPlace.Save(Left, Top);
+                else if (!RestoreBounds.IsEmpty) WindowPlace.Save(RestoreBounds.Left, RestoreBounds.Top);
+            }
+            catch (Exception ex) { Log.Error("window-place", ex); }
+        }
+
         // An RDP session or a monitor change can leave the window's saved position outside
         // every screen: it "opens" where nobody can see it. Less than 80 px visible → centre
         // it on the primary work area.
@@ -1295,7 +1385,7 @@ namespace MihomoLauncher.Views
             double visW = Math.Min(Left + w, vr) - Math.Max(Left, vl);
             double visH = Math.Min(Top + h, vb) - Math.Max(Top, vt);
             if (!double.IsNaN(Left) && !double.IsNaN(Top) && visW >= 80 && visH >= 80) return;
-            var wa = SystemParameters.WorkArea;
+            var wa = UiHelpers.WorkArea(this);
             Log.Info("Окно было за пределами экрана (" + (int)Left + ", " + (int)Top + ") — вернул в центр.");
             Left = wa.Left + Math.Max(0, (wa.Width - w) / 2);
             Top = wa.Top + Math.Max(0, (wa.Height - h) / 2);
@@ -1517,7 +1607,7 @@ namespace MihomoLauncher.Views
             double w = ActualWidth;
             if (!_inSizeMove)   // the drag sizes it (SnapSizingRect)
             {
-                w = Math.Min(GridWindowWidth(WantedTileCols()), SystemParameters.WorkArea.Width);
+                w = Math.Min(GridWindowWidth(WantedTileCols()), UiHelpers.WorkArea(this).Width);
                 if (Math.Abs(Width - w) > 0.5) Width = w;
             }
             return ApplyChromeFit(w);
@@ -1639,7 +1729,7 @@ namespace MihomoLauncher.Views
                         content += fe.ActualHeight + fe.Margin.Top + fe.Margin.Bottom;
                     }
 
-                    double maxH = SystemParameters.WorkArea.Height;
+                    double maxH = UiHelpers.WorkArea(this).Height;
                     if (content > maxH) content = maxH;
                     if (content > 120 && !_inSizeMove)
                     {
@@ -1868,6 +1958,10 @@ namespace MihomoLauncher.Views
             // «Блокировать» has no on/off (2026-11-24): no ▷/⏸ on its tile — the plate's menu ends it.
             if (entry.RequiresVpn && !entry.IsBlockMode)
             {
+                // «Всё остальное» has no bin (built in): ▷/⏸ goes up into the empty corner
+                // (2026-12-01: «чем-то занят верхний правый угол? почему пауза не там?»). Pulled
+                // out into its window it has the ✕ there — then under it, as on every tile.
+                double switchTop = entry.IsBuiltIn && !detached ? 5 : 31;
                 bool vpnUp = _assignment.ContainsKey(entry.Id) || _workingApps.Contains(entry.Id) || entry.IsBlocking;
                 // No VPN ticked in the rule → it goes through the VPN the tile is on (or was last
                 // picked on its plate); with neither there is nothing to go through. «Блокировать»
@@ -1881,7 +1975,7 @@ namespace MihomoLauncher.Views
                     // Busy only with ANOTHER rule: on the tile that is connecting ⏸ is how to stop it.
                     bool offBusy = _reconnectingId != null && _reconnectingId != entry.Id;
                     grid.Children.Add(MakeCornerChip(Wpf.Ui.Controls.SymbolRegular.Pause24, 13,
-                        new Thickness(0, 31, 5, 0), HorizontalAlignment.Right, KillTip(entry, "Main_TipDisconnectOne"), offBusy,
+                        new Thickness(0, switchTop, 5, 0), HorizontalAlignment.Right, KillTip(entry, "Main_TipDisconnectOne"), offBusy,
                         () => DisconnectOneRule(entry), guard: entry.KillSwitch));
                     if (reconnecting)
                     {
@@ -1894,7 +1988,7 @@ namespace MihomoLauncher.Views
                             Height = 28,
                             HorizontalAlignment = HorizontalAlignment.Right,
                             VerticalAlignment = VerticalAlignment.Top,
-                            Margin = new Thickness(0, 28, 2, 0),
+                            Margin = new Thickness(0, switchTop - 3, 2, 0),
                             IsHitTestVisible = false,
                         });
                     }
@@ -1906,7 +2000,7 @@ namespace MihomoLauncher.Views
                 else if (!HasNoAllowedVpnVariant(entry))
                 {
                     grid.Children.Add(MakeCornerChip(Wpf.Ui.Controls.SymbolRegular.Play24, 14,
-                        new Thickness(0, 31, 5, 0), HorizontalAlignment.Right,
+                        new Thickness(0, switchTop, 5, 0), HorizontalAlignment.Right,
                         KillTip(entry, "Main_TipConnectOne"), _reconnectingId != null,
                         async () => await ReconnectOneAsync(entry, manual: true),   // switches the rule on, see there
                         guard: entry.KillSwitch));
@@ -3956,6 +4050,7 @@ namespace MihomoLauncher.Views
         private async Task ApplySettingsAsync(SettingsWindow dlg)
         {
             List<string> taken = null;
+            bool rdpBefore = _config.RemoteDesktopSafeMode;
             await CommitLiveEditAsync(() =>
             {
                 taken = AppConfigStore.MergeChanged(_config, dlg.Baseline, dlg.Result);
@@ -3964,6 +4059,15 @@ namespace MihomoLauncher.Views
             }).ConfigureAwait(true);
             if (taken != null && taken.Count > 0)
                 Log.Info("Настройки сохранены: " + string.Join(", ", taken));
+            // Режим RDP is switched in Settings → Mihomo since 2026-11-28: the timer, the box on
+            // the main screen and the RDP pass-through follow it the way the old switch did.
+            if (_config.RemoteDesktopSafeMode != rdpBefore)
+            {
+                bool on = _config.RemoteDesktopSafeMode;
+                SyncSafeModeUi();
+                ApplyRdpModeRouting(on);
+                StatusFoot.Text = Loc.T(on ? "Main_KillTimerOn" : "Main_KillTimerOff");
+            }
             // The API address / secret can have changed: restart the log feed on them (the history
             // lives in the store, restarting costs nothing).
             EngineLogStore.Instance.Start(_config);
@@ -4182,8 +4286,6 @@ namespace MihomoLauncher.Views
             int idx = _config.Apps.IndexOf(entry);
             if (idx < 0) return;
 
-            var before = RoutingSignature(_config);
-            var beforeGlobal = GlobalRoutingSignature(_config);
             var dlg = new EditRuleDialog(entry, _config.VpnSlots) { Owner = this };
             if (dlg.ShowDialog() != true || dlg.Result == null)
             {
@@ -4191,13 +4293,62 @@ namespace MihomoLauncher.Views
                 AutoNewSeen(entry.Id);
                 return;
             }
+            await ApplyRuleEditAsync(entry, dlg.Result).ConfigureAwait(true);
+        }
 
-            _config.Apps[idx] = dlg.Result;
-            AutoPrograms.ClearAutoNew(_config, dlg.Result.Id);   // the editor's result carries none anyway
+        // A tile's editor opened from elsewhere (the log window's tile names, 2026-11-28): NOT
+        // modal — the person may open the other tile of a conflict next to it. One editor per
+        // tile: asking again brings the open one forward. Saved → the same path as the gear.
+        private readonly Dictionary<string, EditRuleDialog> _openEditors = new Dictionary<string, EditRuleDialog>(StringComparer.Ordinal);
+
+        public async void OpenRuleEditorModeless(string tileId, Window host)
+        {
+            try
+            {
+                var entry = (_config.Apps ?? new List<AppEntry>()).FirstOrDefault(a => a != null && a.Id == tileId);
+                if (entry == null) return;
+                EditRuleDialog open;
+                if (_openEditors.TryGetValue(tileId, out open) && open.IsLoaded)
+                {
+                    if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+                    open.Activate();
+                    return;
+                }
+                if (!await LockPrompt.RequireAsync(host ?? this, _config).ConfigureAwait(true)) return;
+                var dlg = new EditRuleDialog(entry, _config.VpnSlots) { Owner = host ?? this };
+                _openEditors[tileId] = dlg;
+                dlg.Closed += async (s, e) =>
+                {
+                    _openEditors.Remove(tileId);
+                    try
+                    {
+                        if (dlg.Result == null) { AutoNewSeen(tileId); return; }
+                        // Looked up again: the list may have changed while the editor was open.
+                        var now = (_config.Apps ?? new List<AppEntry>()).FirstOrDefault(a => a != null && a.Id == tileId);
+                        if (now == null) return;
+                        await ApplyRuleEditAsync(now, dlg.Result).ConfigureAwait(true);
+                    }
+                    catch (Exception ex) { Log.Error("rule-editor-modeless", ex); }
+                };
+                dlg.Show();
+            }
+            catch (Exception ex) { Log.Error("rule-editor-modeless", ex); }
+        }
+
+        // The editor's result → the config, the engine and the tiles (from the gear, or modeless).
+        private async Task ApplyRuleEditAsync(AppEntry entry, AppEntry result)
+        {
+            int idx = _config.Apps.IndexOf(entry);
+            if (idx < 0) return;
+            var before = RoutingSignature(_config);
+            var beforeGlobal = GlobalRoutingSignature(_config);
+
+            _config.Apps[idx] = result;
+            AutoPrograms.ClearAutoNew(_config, result.Id);   // the editor's result carries none anyway
             // The folders of its programs (2026-11-23), in the same save and the same comparison.
             var folderSync = SyncAutoFoldersNow();
             AppConfigStore.Save(_config);
-            EndAutoNotice(dlg.Result.Id);
+            EndAutoNotice(result.Id);
             NoticeAutoFolders(folderSync);
             EngineLogStore.Instance.RefreshRules(_config);   // so the log names the edited rule
             SyncFirewallSoon();                              // programs/kill-switch may have changed
@@ -4429,9 +4580,48 @@ namespace MihomoLauncher.Views
         private async Task CheckForUpdatesAsync()
         {
             var res = await UpdateService.CheckAsync().ConfigureAwait(true);
+            // The engine and the geo base are asked only on their own periods: a check that did
+            // not ask them this time keeps what an earlier one found (the 6-hourly check must not
+            // hide an engine update found at start).
+            var old = _update;
+            if (res != null && old != null)
+            {
+                if (string.IsNullOrEmpty(res.RemoteMihomo) && old.MihomoUpdate)
+                {
+                    res.RemoteMihomo = old.RemoteMihomo;
+                    res.MihomoZipUrl = old.MihomoZipUrl;
+                    res.MihomoUpdate = VersionInfo.IsNewer(old.RemoteMihomo, VersionInfo.MihomoVersion);
+                }
+                if (string.IsNullOrEmpty(res.RemoteGeo) && old.GeoUpdate)
+                {
+                    res.RemoteGeo = old.RemoteGeo;
+                    res.LocalGeo = old.LocalGeo;
+                    res.GeoUpdate = true;
+                }
+            }
+            bool wasApp = old != null && old.AppUpdate;
             _update = res;
             BtnUpdate.Visibility = (res != null && res.Any) ? Visibility.Visible : Visibility.Collapsed;
+            if (res != null && res.AppUpdate && !wasApp)
+                Log.Info("Обновление: есть новая версия утилиты " + res.RemoteApp + " (установлена " + res.LocalApp + ").");
             RecalcHeight();
+        }
+
+        // The launcher runs for weeks from logon: ask again every 6 hours (2026-12-02), not only
+        // at start. Skipped while an update is being installed.
+        private DispatcherTimer _updateTimer;
+
+        private void StartUpdateTimer()
+        {
+            if (_updateTimer != null) return;
+            _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
+            _updateTimer.Tick += async (s, e) =>
+            {
+                if (_updating) return;
+                try { await CheckForUpdatesAsync().ConfigureAwait(true); }
+                catch (Exception ex) { Log.Error("update-check", ex); }
+            };
+            _updateTimer.Start();
         }
 
         private async void OnUpdateClick(object sender, RoutedEventArgs e)
@@ -4574,22 +4764,46 @@ namespace MihomoLauncher.Views
 
         // ---------- Helpers ----------
 
-        // The log button's icon turns dim red while two tiles claim the same address / program
-        // (RuleConflicts) — the «Конфликт URL» tab in that window says where and who wins.
+        // «Журнал» turns red and says «Конфликт» while two tiles claim the same address / program
+        // (RuleConflicts) and the person has not seen that conflict yet (ConflictSeen) — the
+        // «Конфликт URL» tab says where and who wins; looking at it there turns the button back,
+        // and the same conflict never turns it red again (2026-11-28).
+        private bool _journalConflict;
+        private bool _journalStyled;
+        private bool _conflictSeenHooked;
+
         private void UpdateConflictIcon()
         {
             try
             {
                 EngineLogStore.ConfigSource = () => _config;
                 RuleConflicts.RouteOf = RouteKey;
+                if (!_conflictSeenHooked)
+                {
+                    _conflictSeenHooked = true;
+                    ConflictSeen.Changed += () => { try { Dispatcher.BeginInvoke(new Action(UpdateConflictIcon)); } catch { } };
+                }
                 // Only the ones that change where traffic goes: two tiles on the same route, or a
                 // narrower address taking its part from a wider one, stay listed but grey.
-                int n = RuleConflicts.Find(_config).Count(g => g.Real);
-                IcoLog.Foreground = n > 0 ? Theme.ConflictIcon : Theme.TextSecondary;
-                BtnLog.ToolTip = n > 0 ? Loc.T("Log_TipConflicts", n) : Loc.T("Log_Tip");
+                int n = ConflictSeen.UnseenCount(RuleConflicts.Find(_config));
+                bool red = n > 0;
+                BtnJournal.ToolTip = red ? Loc.T("Log_TipConflicts", n) : Loc.T("Log_Tip");
+                if (red == _journalConflict && _journalStyled) return;
+                _journalConflict = red;
+                _journalStyled = true;
+                BtnJournal.SetResourceReference(BackgroundProperty, red ? "Theme.DangerBg" : "Theme.AccentSoft");
+                BtnJournal.SetResourceReference(TagProperty, red ? "Theme.DangerBgHover" : "Theme.AccentSoftHover");
+                if (!_topIconsOnly)
+                {
+                    BtnJournal.SetResourceReference(ContentProperty, JournalLabelKey);
+                    // «Конфликт» is wider than «Журнал»: does the row still fit the window?
+                    RecalcHeight();   // re-fits the row (FitWidthToTopBar) after layout
+                }
             }
             catch (Exception ex) { Log.Error("conflict-icon", ex); }
         }
+
+        private string JournalLabelKey => _journalConflict ? "Main_JournalConflict" : "Main_Journal";
 
         // Where a tile's traffic goes right now, as a key: the VPN it is on (or DIRECT / REJECT
         // when it is on none), its cards and how hard they are held. Equal keys = whichever of

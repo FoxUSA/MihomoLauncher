@@ -75,11 +75,21 @@ namespace MihomoLauncher
             base.OnStartup(e);
             // Every window fits the screen it opens on (UiHelpers.KeepOnScreen).
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
-                new RoutedEventHandler((s, a) => { if (ReferenceEquals(a.OriginalSource, s)) UiHelpers.KeepOnScreen((Window)s); }));
+                new RoutedEventHandler((s, a) =>
+                {
+                    if (!ReferenceEquals(a.OriginalSource, s)) return;
+                    UiHelpers.BeginOpening((Window)s);   // centred over its owner while it fits itself
+                    UiHelpers.KeepOnScreen((Window)s);
+                }));
             // ...and keeps fitting it whenever its size changes while open — any window, any screen
             // (2026-11-24: a window that grew after showing, its data arriving, went past the bottom).
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.SizeChangedEvent,
-                new SizeChangedEventHandler((s, a) => { if (ReferenceEquals(a.OriginalSource, s)) UiHelpers.KeepOnScreenSoon((Window)s); }));
+                new SizeChangedEventHandler((s, a) =>
+                {
+                    if (!ReferenceEquals(a.OriginalSource, s)) return;
+                    UiHelpers.RecenterIfOpening((Window)s);
+                    UiHelpers.KeepOnScreenSoon((Window)s);
+                }));
 
             // Light or dark (2026-11-24): the saved choice, else as Windows. FIRST, on the UI thread
             // and before any window: it fills the application's colour resources, creates the live
@@ -95,6 +105,11 @@ namespace MihomoLauncher
             // A new window's frame (DWM dark mode) in the current theme.
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
                 new RoutedEventHandler((s, a) => { if (ReferenceEquals(a.OriginalSource, s)) Theme.ApplyFrame((Window)s); }));
+            // Every table: no column narrower than its caption (GridColumnFit.HeaderFloor, 2026-12-01).
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.DataGrid), FrameworkElement.LoadedEvent,
+                new RoutedEventHandler((s, a) => { if (ReferenceEquals(a.OriginalSource, s)) MihomoLauncher.Views.GridColumnFit.HeaderFloor((System.Windows.Controls.DataGrid)s); }));
+            EventManager.RegisterClassHandler(typeof(System.Windows.Controls.DataGrid), FrameworkElement.SizeChangedEvent,
+                new SizeChangedEventHandler((s, a) => { if (ReferenceEquals(a.OriginalSource, s)) MihomoLauncher.Views.GridColumnFit.HeaderFloor((System.Windows.Controls.DataGrid)s); }));
 
             // Localization: pick the UI language (a saved choice wins, else the system culture)
             // and merge its string dictionary BEFORE any window is built, so every XAML

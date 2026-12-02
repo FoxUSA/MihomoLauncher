@@ -30,7 +30,15 @@ namespace MihomoLauncher.Services
         public string WinnerItem = "";   // "youtube.com"
         public string LoserItem = "";
         public bool Folder;              // a folder entry is involved (the same folder in two tiles: Same)
+        // The entries as the person sees them in the tile (2026-11-28): a template's line as the
+        // template has it ("DOMAIN-SUFFIX,bard.google.com"), a typed site as typed, a program by its
+        // full path, a folder by its path.
+        public string WinnerShow = "";
+        public string LoserShow = "";
+        public ConflictArea Area;
     }
+
+    public enum ConflictArea { Sites, Apps, Folders }
 
     // Two tiles whose lists collide, and everything that collides between them.
     public sealed class ConflictGroup
@@ -67,6 +75,52 @@ namespace MihomoLauncher.Services
             public string Value;
             public bool Site;
             public bool Folder;
+            public string Show;
+        }
+
+        // Where an entry came from, as the tile shows it (2026-11-28): "T\t<template name>" for a
+        // template's line (its domains are not listed one by one), "U\t<url as typed>" for a site
+        // typed in by hand, "P\t<full path>" for a program or folder. See RuleConflict.WinnerShow.
+        public const string SrcTemplate = "T\t", SrcUrl = "U\t", SrcPath = "P\t";
+
+        // Type|value (lower case) → source. Typed sites by host alone ("|host").
+        private static Dictionary<string, string> ShowMap(AppEntry tile)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var s in tile.Sites ?? new List<RuleSite>())
+            {
+                if (s == null) continue;
+                var host = (MihomoConfigBuilder.HostOf(s.Url) ?? "").ToLowerInvariant();
+                if (host.Length > 0 && !map.ContainsKey("|" + host)) map["|" + host] = SrcUrl + (s.Url ?? "").Trim();
+                if (!s.HasRuleList) continue;
+                // "T\t<name>\t<list url>" — the url makes the name a link.
+                var tpl = SrcTemplate + TileMembership.TemplateName(s) + "\t" + (s.ClashRuleUrl ?? "").Trim();
+                foreach (var it in s.RuleItems ?? new List<string>())
+                {
+                    if (string.IsNullOrWhiteSpace(it)) continue;
+                    int c = it.IndexOf(',');
+                    if (c <= 0 || c >= it.Length - 1) continue;
+                    var key = it.Substring(0, c).Trim().ToUpperInvariant() + "|" + it.Substring(c + 1).Trim().ToLowerInvariant();
+                    if (!map.ContainsKey(key)) map[key] = tpl;
+                }
+            }
+            foreach (var p in tile.Programs ?? new List<RuleProgram>())
+            {
+                var path = (p?.Path ?? "").Trim();
+                if (path.Length == 0) continue;
+                string exe;
+                try { exe = System.IO.Path.GetFileName(path).ToLowerInvariant(); } catch { continue; }
+                if (!map.ContainsKey("PROCESS-NAME|" + exe)) map["PROCESS-NAME|" + exe] = SrcPath + path;
+            }
+            return map;
+        }
+
+        private static string ShowOf(Dictionary<string, string> map, string type, string value)
+        {
+            string s;
+            if (map.TryGetValue(type + "|" + value, out s)) return s;
+            if (map.TryGetValue("|" + value, out s)) return s;
+            return (type == "PROCESS-NAME" ? SrcPath : SrcUrl) + value;
         }
 
         public static List<ConflictGroup> Find(AppConfig cfg)
@@ -85,6 +139,7 @@ namespace MihomoLauncher.Services
                 {
                     var mine = new List<RuleDef>();
                     MihomoConfigBuilder.AddAppRules(mine, tile, "?");
+                    var show = ShowMap(tile);
                     foreach (var r in mine)
                     {
                         if (r == null || string.IsNullOrEmpty(r.Value)) continue;
@@ -92,7 +147,8 @@ namespace MihomoLauncher.Services
                         // Sites/templates of the tile, and its programs. The check address is a
                         // probe, not something the person listed — not reported.
                         if (!r.Site && type != "PROCESS-NAME") continue;
-                        items.Add(new Item { Order = order++, Tile = tile, Type = type, Value = r.Value.Trim().ToLowerInvariant(), Site = r.Site });
+                        var value = r.Value.Trim().ToLowerInvariant();
+                        items.Add(new Item { Order = order++, Tile = tile, Type = type, Value = value, Site = r.Site, Show = ShowOf(show, type, value) });
                     }
                 }
                 // Sites come before programs in the config, whatever the tile order.
@@ -187,7 +243,7 @@ namespace MihomoLauncher.Services
                     {
                         var norm = MihomoConfigBuilder.NormalizeFolder(f?.Path);
                         if (norm.Length == 0) continue;
-                        folderItems.Add(new Item { Order = items.Count + folderItems.Count, Tile = tile, Type = "FOLDER", Value = norm, Folder = true });
+                        folderItems.Add(new Item { Order = items.Count + folderItems.Count, Tile = tile, Type = "FOLDER", Value = norm, Folder = true, Show = SrcPath + f.Path.Trim() });
                     }
                 if (folderItems.Count > 0)
                 {
@@ -214,7 +270,7 @@ namespace MihomoLauncher.Services
                                 if (fi.Tile == tile || !MihomoConfigBuilder.InFolder(path, fi.Value)) continue;
                                 string exe;
                                 try { exe = System.IO.Path.GetFileName(path).ToLowerInvariant(); } catch { continue; }
-                                var prog = new Item { Order = extra++, Tile = tile, Type = "PROCESS-NAME", Value = exe };
+                                var prog = new Item { Order = extra++, Tile = tile, Type = "PROCESS-NAME", Value = exe, Show = SrcPath + path };
                                 foundFolders.Add(Tuple.Create(prog, fi, ConflictKind.FolderPartial));
                             }
                         }
@@ -229,7 +285,7 @@ namespace MihomoLauncher.Services
                 foreach (var tile in ordered)
                     foreach (var p in tile.Programs ?? new List<RuleProgram>())
                         if (MihomoConfigBuilder.AutoFileRegex(p).Length > 0)
-                            fileItems.Add(new Item { Order = extraFiles++, Tile = tile, Type = "FILE", Value = p.Path.Trim() });
+                            fileItems.Add(new Item { Order = extraFiles++, Tile = tile, Type = "FILE", Value = p.Path.Trim(), Show = SrcPath + p.Path.Trim() });
                 for (int a = 0; a < fileItems.Count; a++)
                     for (int b = a + 1; b < fileItems.Count; b++)
                     {
@@ -254,6 +310,10 @@ namespace MihomoLauncher.Services
                     {
                         Kind = f.Item3, WinnerItem = f.Item1.Value, LoserItem = f.Item2.Value,
                         Folder = f.Item1.Folder || f.Item2.Folder || f.Item1.Type == "FILE" || f.Item2.Type == "FILE",
+                        WinnerShow = f.Item1.Show ?? SrcUrl + f.Item1.Value, LoserShow = f.Item2.Show ?? SrcUrl + f.Item2.Value,
+                        Area = f.Item1.Site || f.Item2.Site ? ConflictArea.Sites
+                             : f.Item1.Folder && f.Item2.Folder ? ConflictArea.Folders
+                             : ConflictArea.Apps,
                     });
                 }
 

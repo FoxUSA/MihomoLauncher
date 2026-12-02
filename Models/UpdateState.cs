@@ -55,7 +55,14 @@ namespace MihomoLauncher.Models
         [DataMember(Name = "appLastCheck", EmitDefaultValue = false)]
         public string AppLastCheck { get; set; }       // yyyy-MM-dd
 
+        // Kept for old files; the launcher is now checked on every start and every 6 h (2026-12-02).
         [DataMember(Name = "appPeriodDays", EmitDefaultValue = false)]
         public int AppPeriodDays { get; set; }
+
+        // A newer launcher version the server announced, not installed yet (2026-12-02). The
+        // «Обновить» button stays across restarts while it is newer than the installed one, even
+        // when the server can't be reached this time. Cleared when the server says nothing newer.
+        [DataMember(Name = "appAvailable", EmitDefaultValue = false)]
+        public string AppAvailable { get; set; }
     }
 }

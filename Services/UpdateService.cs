@@ -89,24 +89,37 @@ namespace MihomoLauncher.Services
 
             var state = UpdateStateStore.State;
 
-            // Launcher self-update still comes from byfox.dev's manifest (the launcher is
-            // our app, not on GitHub). Checked at most once per app period. Offline / not
-            // deployed / 404 => no launcher update.
-            if (UpdateStateStore.DueForCheck(state.AppLastCheck, UpdateStateStore.AppPeriodDays))
+            // Launcher self-update still comes from byfox.dev's manifest (the launcher is our app,
+            // not on GitHub). Asked EVERY time (2026-12-02: «не появляется плашка, что есть
+            // обновление»): at most once a week, and only at start, left a launcher that runs for
+            // weeks from logon blind to a release, and a found update vanished on the next start
+            // within the week. The manifest is a few bytes; MainWindow asks at start + every 6 h
+            // (as Clash Verge / v2rayN do). What was found is remembered (AppAvailable), so the
+            // button survives a restart and an offline start.
+            bool asked = false;
+            try
             {
-                try
+                var json = await Http.GetStringAsync(ManifestUrl).ConfigureAwait(false);
+                var remote = VersionInfo.ParseManifest(json);
+                if (remote != null && !string.IsNullOrWhiteSpace(remote.AppVersion))
                 {
-                    var json = await Http.GetStringAsync(ManifestUrl).ConfigureAwait(false);
-                    var remote = VersionInfo.ParseManifest(json);
-                    if (remote != null)
-                    {
-                        res.Remote = remote;
-                        res.RemoteApp = remote.AppVersion;
-                        res.AppUpdate = VersionInfo.IsNewer(remote.AppVersion, res.LocalApp);
-                        UpdateStateStore.MarkAppChecked();
-                    }
+                    asked = true;
+                    res.Remote = remote;
+                    res.RemoteApp = remote.AppVersion;
+                    res.AppUpdate = VersionInfo.IsNewer(remote.AppVersion, res.LocalApp);
+                    UpdateStateStore.MarkAppChecked(res.AppUpdate ? remote.AppVersion.Trim() : null);
                 }
-                catch { }
+            }
+            catch { }
+            if (!asked)
+            {
+                // Offline / not deployed / 404: what an earlier check found, while still newer.
+                var known = state.AppAvailable;
+                if (!string.IsNullOrWhiteSpace(known) && VersionInfo.IsNewer(known, res.LocalApp))
+                {
+                    res.RemoteApp = known;
+                    res.AppUpdate = true;
+                }
             }
 
             // mihomo engine: api.byfox.dev only (latest stable release, re-checked by the server

@@ -185,8 +185,10 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <!-- Имя: template name / site host / exe file / Store app name -->
-                        <DataGridTemplateColumn Header="{DynamicResource Rule_ColName}" Width="Auto" MinWidth="130" MaxWidth="240" CanUserSort="False">
+                        <!-- Имя: template name / site host / exe file / Store app name. MaxWidth 240 is
+                             only the floor of its cap: when «Что открывается» already shows every path
+                             whole, the cap grows into the room left over (EditRuleDialog.Columns.cs). -->
+                        <DataGridTemplateColumn x:Name="ColName" Header="{DynamicResource Rule_ColName}" Width="Auto" MinWidth="130" MaxWidth="240" CanUserSort="False">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding DisplayName}" FontSize="12" Padding="2,0"
@@ -216,13 +218,14 @@
                                             <ui:TextBox FontSize="12" MinHeight="0" Height="22" Padding="6,1"
                                                         VerticalContentAlignment="Center"
                                                         svc:PasteButton.IsEnabled="True"
+                                                        LostKeyboardFocus="OnSiteUrlLostFocus"
                                                         VerticalAlignment="Center" PlaceholderText="example.com"
                                                         Text="{Binding Url, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                             <Border Grid.Column="1" Width="20" Height="20" Margin="4,0,0,0"
                                                     CornerRadius="5" Background="Transparent" Cursor="Hand"
                                                     VerticalAlignment="Center"
                                                     PreviewMouseLeftButtonDown="OnTypeClick"
-                                                    ToolTip="{DynamicResource Rule_TypeTip}">
+                                                    ToolTip="{DynamicResource Rule_OpenSiteTip}">
                                                 <ui:SymbolIcon Symbol="Open24" FontSize="13"
                                                                Foreground="{DynamicResource Theme.Accent}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -233,7 +236,7 @@
                                                    FontSize="12" VerticalAlignment="Center"
                                                    Cursor="Hand" Background="Transparent"
                                                    PreviewMouseLeftButtonDown="OnTypeClick"
-                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding TemplateLabel}" />
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding TemplateTip}" />
                                         <!-- program / store: name + path -->
                                         <TextBlock Visibility="{Binding ProgVisibility}" Text="{Binding ProgOneLine}"
                                                    FontSize="12" VerticalAlignment="Center"

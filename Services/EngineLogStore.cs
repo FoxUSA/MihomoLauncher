@@ -503,6 +503,37 @@ namespace MihomoLauncher.Services
         public string RuleText { get; private set; }
         public string Host { get; private set; }
         public string ProcessName { get; private set; }
+
+        // Where the program lives (2026-11-27): full path for the tooltip and the click that opens
+        // Explorer on it; "" when it can't be found (ProcessPaths). Looked up once, when shown.
+        public string ProcessPath
+        {
+            get
+            {
+                if (_path == null) _path = ProcessPaths.Find(ProcessName) ?? "";
+                return _path;
+            }
+        }
+        private string _path;
+
+        // The same path, short enough for the cell: the drive and the last two folders —
+        // «C:\…\Microsoft VS Code\bin» — the end of a path is the part that says what it is.
+        public string ProcessDir
+        {
+            get
+            {
+                var p = ProcessPath;
+                if (p.Length == 0) return "";
+                try
+                {
+                    var dir = System.IO.Path.GetDirectoryName(p) ?? "";
+                    var parts = dir.Split('\\');
+                    return parts.Length <= 4 ? dir + "\\" : parts[0] + "\\…\\" + parts[parts.Length - 2] + "\\" + parts[parts.Length - 1] + "\\";
+                }
+                catch { return p; }
+            }
+        }
+
         public string WhyText { get; private set; }
         public bool IsProblem { get; private set; }
         public LogCategory Category { get; private set; }

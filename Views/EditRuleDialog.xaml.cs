@@ -46,6 +46,7 @@ namespace MihomoLauncher.Views
             Bar.Title = Title;
 
             ItemsGrid.ItemsSource = _items;
+            SetupNameColumnFit();
             SetupAutoRows();
             _slotList = slots;
             BuildAllowSlotChoices(slots, existing);
@@ -175,7 +176,7 @@ namespace MihomoLauncher.Views
                 root.InvalidateMeasure();
 
                 Width = w + frameW;
-                Height = Math.Min(h + frameH, SystemParameters.WorkArea.Height);
+                Height = Math.Min(h + frameH, UiHelpers.WorkArea(this).Height);
                 Left = cx - Width / 2;
                 Top = cy - Height / 2;
                 UiHelpers.KeepOnScreen(this);
@@ -625,7 +626,7 @@ namespace MihomoLauncher.Views
             public string TemplateLabel
             {
                 get => _templateLabel;
-                set { _templateLabel = value; OnPropertyChanged(); OnPropertyChanged(nameof(TemplateVisibility)); }
+                set { _templateLabel = value; OnPropertyChanged(); OnPropertyChanged(nameof(TemplateVisibility)); OnPropertyChanged(nameof(TemplateTip)); }
             }
 
             // Program
@@ -676,8 +677,10 @@ namespace MihomoLauncher.Views
             // The row stays IsFolder = false: it is no folder entry of the rule.
             public bool IsFolderBan => IsIgnored && AutoPrograms.IsFolderBanKey(BanKey);
             private string IgnoredTip => Loc.T(IsFolderBan ? "Rule_IgnoredFolderTip" : "Rule_IgnoredTip");
-            public string NameTip => IsIgnored ? IgnoredTip : IsAuto ? AutoTip : IsFolder ? Loc.T("Rule_FolderTip") : DisplayName;
-            public string PathTip => IsIgnored ? IgnoredTip : IsAuto ? AutoTip : ProgTitle;
+            public string NameTip => IsIgnored ? IgnoredTip : WithOpen(IsAuto ? AutoTip : IsFolder ? Loc.T("Rule_FolderTip") : DisplayName);
+            public string PathTip => IsIgnored ? IgnoredTip : WithOpen(IsAuto ? AutoTip : ProgTitle);
+            public string TemplateTip => WithOpen(TemplateLabel);
+            private static string WithOpen(string tip) => (string.IsNullOrEmpty(tip) ? "" : tip + "\n\n") + Loc.T("Rule_DblOpenTip");
 
             // A template is a site that carries a Clash rule-list URL; its table cell shows the
             // template path (read-only), a plain site shows an editable URL box.
@@ -839,13 +842,16 @@ namespace MihomoLauncher.Views
         // Click on the «Тип» cell: open what the row points at. Site → its URL, Шаблон → the
         // template path, Программа/Store → reveal the file in Explorer. Handled on preview-down so
         // the DataGrid never selects/highlights the row — only the cursor changes (Hand).
+        // A row's type / name / path open it on a DOUBLE click (2026-11-28, «как принято»: in a
+        // table one click selects or starts a drag, two open — a slightly missed grab of a row no
+        // longer pops Explorer up). The small ↗ button by a site's address is a button: one click.
         private void OnTypeClick(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
             if (!((sender as FrameworkElement)?.DataContext is ItemRow row)) return;
-            // An auto row can be dragged from here: it opens on release, if it was not dragged.
-            if (row.IsAuto) { _openOnUp = row; return; }
             if (row.IsIgnored) return;   // a ban: nothing to open, only its ✕
+            bool button = sender is System.Windows.Controls.Border;
+            if (!button && e.ClickCount < 2) return;
             OpenRow(row);
         }
 
@@ -955,6 +961,7 @@ namespace MihomoLauncher.Views
             {
                 row.TemplateLabel = Loc.T("Rule_TplLoadError", ex.Message);
             }
+            await NoteTemplateElsewhereAsync(svc.Name ?? "", svc.ClashUrl).ConfigureAwait(true);
         }
 
         // ---------- Add: programs ----------
@@ -1037,6 +1044,7 @@ namespace MihomoLauncher.Views
             var label = !string.IsNullOrWhiteSpace(fromFile) ? fromFile : (name ?? "").Trim();
             if (string.IsNullOrWhiteSpace(TxtName.Text) && label.Length > 0) TxtName.Text = label;
             // No check address guessed from the program any more (2026-11-23): filled = checked.
+            await NoteProgramElsewhereAsync(path, aumid).ConfigureAwait(true);
         }
 
         // Add a row and scroll the table to it so the newest item is always visible.
@@ -1285,7 +1293,8 @@ namespace MihomoLauncher.Views
 
         private void OnCancel(object sender, RoutedEventArgs e)
         {
-            DialogResult = false;
+            // Also opened modeless (the log window's tile names): DialogResult throws there.
+            try { DialogResult = false; } catch (InvalidOperationException) { }
             Close();
         }
     }

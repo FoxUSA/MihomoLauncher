@@ -44,7 +44,8 @@
                         <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="Auto" MinWidth="34"
                                             CellStyle="{StaticResource FirstColumnCellStyle}"
                                             HeaderStyle="{StaticResource FirstColumnHeaderStyle}" />
-                        <DataGridTextColumn Header="{DynamicResource Set_NicColCard}" Binding="{Binding Name}" Width="Auto" MinWidth="120" MaxWidth="240"
+                        <!-- MaxWidth = the floor of the cap: grows into the room «Состояние» does not need (GridColumnFit). -->
+                        <DataGridTextColumn x:Name="ColNicName" Header="{DynamicResource Set_NicColCard}" Binding="{Binding Name}" Width="Auto" MinWidth="120" MaxWidth="240"
                                             ElementStyle="{StaticResource TruncatedTextStyle}" />
                         <DataGridTextColumn Header="{DynamicResource Set_NicColState}" Binding="{Binding State}" Width="*"
                                             ElementStyle="{StaticResource TruncatedTextStyle}" />

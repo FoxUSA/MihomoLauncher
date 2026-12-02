@@ -84,7 +84,7 @@ namespace MihomoLauncher.Views
             _saveGuard = SaveGuard.Attach(this, BtnSave, () => SaveGuard.Xml(_editing));
             Loaded += (s, e) =>
             {
-                if (!_dnsOnly) RefreshDiagnostics();
+                if (!_dnsOnly) { RefreshDiagnostics(); StartEngineStatus(); }
                 if (_dnsOnly) FitDnsWindowToStats();
                 Dispatcher.BeginInvoke(new Action(FitHeightToTab), System.Windows.Threading.DispatcherPriority.Loaded);
             };
@@ -158,6 +158,7 @@ namespace MihomoLauncher.Views
             TxtMihomoWorkDir.Text = AppConfigStore.ResolveMihomoWorkDir(_editing);
             ChkAutostart.IsChecked = Autostart.IsEnabled();
             SwitchFirewall.IsChecked = _editing.FirewallKillSwitch;
+            SwitchRdp.IsChecked = _editing.RemoteDesktopSafeMode;
             // The DNS window shows only its own two tabs (2026-11-21: «окно DNS с задержкой
             // открывается»): the hidden pages' status lines and the card list (WMI) are not read —
             // ~0,3 s. Their editable fields above are still filled: «Сохранить» reads them back.
@@ -428,7 +429,7 @@ namespace MihomoLauncher.Views
             return exe.Length > 0 && File.Exists(exe);
         }
 
-        private async void UpdateMihomoStatus()
+        private void UpdateMihomoStatus()
         {
             // No exe on disk → not installed (a leftover scheduled task doesn't make it "set up").
             if (!EngineExeExists())
@@ -444,15 +445,10 @@ namespace MihomoLauncher.Views
                 return;
             }
 
-            LblMihomoStatus.Text = Loc.T("Set_StatusConfiguredChecking");
-            LblMihomoStatus.Foreground = Theme.TextSecondary;
-
-            bool running = false;
-            try { running = await new MihomoController(_editing).IsApiReachableAsync().ConfigureAwait(true); }
-            catch { }
-
-            LblMihomoStatus.Text = running ? Loc.T("Set_StatusRunning") : Loc.T("Set_StatusConfiguredNotRunning");
-            LblMihomoStatus.Foreground = running ? Theme.AccentGreen : Theme.AccentAmber;
+            // «Настройка движка» says whether the setup is done; whether the engine runs and how —
+            // «Состояние движка» beside it (2026-11-28: «запущен уже указано справа»).
+            LblMihomoStatus.Text = Loc.T("Set_StatusServiceOk");
+            LblMihomoStatus.Foreground = Theme.AccentGreen;
         }
 
         // ---------- mihomo ----------
@@ -539,6 +535,7 @@ namespace MihomoLauncher.Views
             _editing.MihomoExePath = exeText.Length > 0 ? exeText : AppConfigStore.DefaultMihomoExeTarget;
             _editing.MihomoWorkDir = (TxtMihomoWorkDir.Text ?? "").Trim();
             _editing.FirewallKillSwitch = SwitchFirewall.IsChecked == true;
+            _editing.RemoteDesktopSafeMode = SwitchRdp.IsChecked == true;
         }
 
         // ---------- Launcher config file location (Настройки tab) ----------
@@ -624,6 +621,7 @@ namespace MihomoLauncher.Views
         {
             if (e.OriginalSource != Tabs) return;
             Dispatcher.BeginInvoke(new Action(FitHeightToTab), System.Windows.Threading.DispatcherPriority.Loaded);
+            if (!_dnsOnly && TabMihomo.IsSelected && _esTimer != null) EngineStatusTick();   // fresh at once, not in 2 s
         }
 
         // DNS window: both tabs share one height — the taller of the two (normally «Статистика»),
@@ -653,7 +651,7 @@ namespace MihomoLauncher.Views
                 root.Measure(new Size(root.ActualWidth, double.PositiveInfinity));
                 double need = root.DesiredSize.Height + (ActualHeight - root.ActualHeight);
                 if (need <= ActualHeight + 1) { root.InvalidateMeasure(); return; }
-                var work = SystemParameters.WorkArea;
+                var work = UiHelpers.WorkArea(this);   // its own monitor, not the primary one
                 double h = Math.Min(Math.Ceiling(need), work.Height);
                 Height = h;
                 if (Top + h > work.Bottom) Top = Math.Max(work.Top, work.Bottom - h);
@@ -690,7 +688,7 @@ namespace MihomoLauncher.Views
                         // Only pull focus off a period field if WPF auto-focused one on tab-in —
                         // never steal a focus the user set themselves by clicking a field.
                         var f = Keyboard.FocusedElement;
-                        if (f == TxtAppPeriod || f == TxtEnginePeriod || f == TxtGeoPeriod || f == TxtTplPeriod)
+                        if (f == TxtEnginePeriod || f == TxtGeoPeriod || f == TxtTplPeriod)
                             Keyboard.Focus(UpdateTabRoot);
                     }
                     catch { }
@@ -723,7 +721,6 @@ namespace MihomoLauncher.Views
         // Populate the update tab: period boxes from updates.json, info labels from the state.
         private void FillUpdatesUi()
         {
-            TxtAppPeriod.Text = UpdateStateStore.AppPeriodDays.ToString();
             TxtEnginePeriod.Text = UpdateStateStore.EnginePeriodDays.ToString();
             TxtGeoPeriod.Text = UpdateStateStore.GeoPeriodDays.ToString();
             TxtTplPeriod.Text = UpdateStateStore.TemplatesPeriodDays.ToString();
@@ -764,7 +761,6 @@ namespace MihomoLauncher.Views
         private void CommitUpdatePeriods()
         {
             var st = UpdateStateStore.State;
-            st.AppPeriodDays = ParsePeriod(TxtAppPeriod.Text, UpdateStateStore.DefaultAppPeriodDays);
             st.EnginePeriodDays = ParsePeriod(TxtEnginePeriod.Text, UpdateStateStore.DefaultEnginePeriodDays);
             st.GeoPeriodDays = ParsePeriod(TxtGeoPeriod.Text, UpdateStateStore.DefaultGeoPeriodDays);
             st.TemplatesPeriodDays = ParsePeriod(TxtTplPeriod.Text, UpdateStateStore.DefaultTemplatesPeriodDays);
@@ -825,8 +821,8 @@ namespace MihomoLauncher.Views
             {
                 SetUpdStatus(Loc.T("Upd_CheckingFmt", Loc.T("Upd_ItemApp")));
                 var remote = await UpdateService.LatestAppVersionAsync(CancellationToken.None).ConfigureAwait(true);
-                UpdateStateStore.MarkAppChecked();
                 if (remote == null) { SetUpdStatus(Loc.T("Upd_NoConnection")); return; }
+                UpdateStateStore.MarkAppChecked(VersionInfo.IsNewer(remote, VersionInfo.AppVersion) ? remote : null);
                 if (!VersionInfo.IsNewer(remote, VersionInfo.AppVersion))
                 {
                     SetUpdStatus(Loc.T("Upd_UpToDateFmt", Loc.T("Upd_ItemApp")));

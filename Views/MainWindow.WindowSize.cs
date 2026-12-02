@@ -70,7 +70,7 @@ namespace MihomoLauncher.Views
 
         private int MaxTileCols()
         {
-            int c = (int)Math.Floor((SystemParameters.WorkArea.Width - GridSides - FrameW) / TileOuter);
+            int c = (int)Math.Floor((UiHelpers.WorkArea(this).Width - GridSides - FrameW) / TileOuter);
             return Math.Max(MinTileCols(), Math.Min(c, Math.Max(DefaultTileCols, UsefulTileCols())));
         }
 
@@ -213,7 +213,7 @@ namespace MihomoLauncher.Views
                 }
                 c = Math.Max(minC, Math.Min(maxC, c));
                 // Taller than the screen — fewer rows, i.e. more columns.
-                double wa = SystemParameters.WorkArea.Height;
+                double wa = UiHelpers.WorkArea(this).Height;
                 while (c < maxC && PredictHeight(c) > wa) c++;
                 if (c != _config.TileColumns) { _config.TileColumns = c; _sizeColsChanged = true; }
                 w = GridWindowWidth(c);
@@ -230,11 +230,34 @@ namespace MihomoLauncher.Views
 
         private bool _topIconsOnly, _toolsInBody;
         private double _topRowFull;   // the top row with its words, measured while they are shown
+        private double _topWordsAtMeasure;   // TopWordsWidth() at that measurement
         private Tuple<System.Windows.Controls.Button, string, string>[] _topLabels;
         private Thickness[] _topMargins;
 
-        // Narrower than the top row → its buttons keep only their icons (and the RDP box only its
-        // switch) and wrap into as many rows as needed. Narrower than the title bar → the caption
+        // The words of the top row's buttons as text, laid out at the buttons' font — what they add.
+        private double TopWordsWidth()
+        {
+            double w = 0;
+            if (_topLabels == null) return 0;
+            foreach (var t in _topLabels)
+            {
+                var b = t.Item1;
+                string text = b == BtnJournal ? Loc.T(JournalLabelKey) : t.Item2 != null ? Loc.T(t.Item2) : t.Item3;
+                if (string.IsNullOrEmpty(text)) continue;
+                try
+                {
+                    var ft = new System.Windows.Media.FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                        new System.Windows.Media.Typeface(b.FontFamily, b.FontStyle, b.FontWeight, b.FontStretch), b.FontSize, System.Windows.Media.Brushes.Black,
+                        System.Windows.Media.VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                    w += ft.WidthIncludingTrailingWhitespace;
+                }
+                catch { }
+            }
+            return w;
+        }
+
+        // Narrower than the top row → its buttons keep only their icons and wrap into as many rows
+        // as needed. Narrower than the title bar → the caption
         // goes first, then the title bar's buttons move down above the top row. True when anything
         // changed (the height must be measured again).
         private bool ApplyChromeFit(double width)
@@ -251,21 +274,29 @@ namespace MihomoLauncher.Views
                     Tuple.Create((System.Windows.Controls.Button)BtnVpnList, (string)null, "VPN"),
                     Tuple.Create((System.Windows.Controls.Button)BtnRulesList, (string)null, "APP"),
                     Tuple.Create((System.Windows.Controls.Button)BtnDns, (string)null, "DNS"),
+                    // Its key changes with the conflict state: taken from JournalLabelKey below.
+                    Tuple.Create((System.Windows.Controls.Button)BtnJournal, "Main_Journal", (string)null),
                 };
                 _topMargins = TopButtons.Children.OfType<FrameworkElement>().Select(f => f.Margin).ToArray();
             }
             if (!_topIconsOnly)
             {
                 double row = TopRowWidth();
-                if (row > 0) _topRowFull = row;
+                if (row > 0) { _topRowFull = row; _topWordsAtMeasure = TopWordsWidth(); }
             }
-            bool icons = _topRowFull > 0 && width < _topRowFull + 36;   // + the row's margins 18/18
+            // With only icons shown the row can't be measured with its words: the last measurement,
+            // moved by how much the words themselves changed since («Журнал» ↔ «Конфликт», RU ↔ EN).
+            // Without it the row stayed on icons after the words got shorter (2026-11-28).
+            double full = _topRowFull;
+            if (_topIconsOnly && full > 0) full += TopWordsWidth() - _topWordsAtMeasure;
+            bool icons = full > 0 && width < full + 36;   // + the row's margins 18/18
             if (icons != _topIconsOnly)
             {
                 _topIconsOnly = icons;
                 foreach (var t in _topLabels)
                 {
                     if (icons) t.Item1.Content = null;
+                    else if (t.Item1 == BtnJournal) t.Item1.SetResourceReference(ContentControl.ContentProperty, JournalLabelKey);
                     else if (t.Item2 != null) t.Item1.SetResourceReference(ContentControl.ContentProperty, t.Item2);
                     else t.Item1.Content = t.Item3;
                 }
@@ -273,8 +304,6 @@ namespace MihomoLauncher.Views
                 var kids = TopButtons.Children.OfType<FrameworkElement>().ToArray();
                 for (int i = 0; i < kids.Length && i < _topMargins.Length; i++)
                     kids[i].Margin = icons ? new Thickness(2) : _topMargins[i];
-                bool on = _config?.RemoteDesktopSafeMode == true;
-                KillLabel.Visibility = on || icons ? Visibility.Collapsed : Visibility.Visible;
                 changed = true;
             }
 

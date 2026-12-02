@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -140,6 +140,7 @@ namespace MihomoLauncher.Views
             if (string.IsNullOrEmpty(name)) name = path;
             AddRow(new ItemRow { IsSite = false, IsFolder = true, Name = name, Path = path });
             if (string.IsNullOrWhiteSpace(TxtName.Text)) TxtName.Text = name;
+            await NoteFolderElsewhereAsync(path).ConfigureAwait(true);
         }
 
         // ---------- dragging an auto row into the manual section ----------
@@ -186,14 +187,8 @@ namespace MihomoLauncher.Views
         private void OnGridUp(object sender, MouseButtonEventArgs e)
         {
             _dragPending = null;
-            if (_dragItem == null)
-            {
-                // A click on an auto row's name / path (no drag): open it, as for any row.
-                var open = _openOnUp;
-                _openOnUp = null;
-                if (open != null && (Ancestor<DataGridRow>(e.OriginalSource as DependencyObject)?.Item == open)) OpenRow(open);
-                return;
-            }
+            // No drag: nothing to do here — a row opens on a double click (OnTypeClick).
+            if (_dragItem == null) { _openOnUp = null; return; }
             e.Handled = true;
             var at = e.GetPosition(ItemsGrid);
             EndDrag(at);

@@ -85,7 +85,18 @@ namespace MihomoLauncher.Services
         public static void MarkGeoChecked() { State.GeoLastCheck = TodayStamp(); Save(); }
         public static void MarkTemplatesChecked() { State.TemplatesLastCheck = TodayStamp(); Save(); }
         public static void MarkEngineChecked() { State.EngineLastCheck = TodayStamp(); Save(); }
-        public static void MarkAppChecked() { State.AppLastCheck = TodayStamp(); Save(); }
+        // `available` — the newer version the server announced, null when it announced nothing
+        // newer. Written only when something changed (asked at every start + every 6 h).
+        public static void MarkAppChecked(string available)
+        {
+            var s = State;
+            var today = TodayStamp();
+            var avail = string.IsNullOrWhiteSpace(available) ? null : available;
+            if (s.AppLastCheck == today && s.AppAvailable == avail) return;
+            s.AppLastCheck = today;
+            s.AppAvailable = avail;
+            Save();
+        }
 
         public static void Save()
         {

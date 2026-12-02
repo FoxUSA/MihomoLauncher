@@ -49,6 +49,8 @@ namespace MihomoLauncher.Views
             InitializeComponent();
             _config = config;
             GridNics.ItemsSource = _nicRows;
+            // «Карта» grows into the room «Состояние» does not need (2026-12-01).
+            GridColumnFit.Attach(GridNics, ColNicName, o => o is NicRow r ? GridColumnFit.Text(GridNics, r.State) + GridColumnFit.CellExtra : 0);
             // Order = priority: dragging only renumbers; «Применить» touches Windows.
             new GridRowDrag<NicRow>(GridNics, _nicRows, r => false, (order, moved) => OnNicOrderChanged());
             RefreshWifiEth();

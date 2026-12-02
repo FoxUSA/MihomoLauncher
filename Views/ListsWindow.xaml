@@ -164,7 +164,8 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
                             <!-- No «#» column (2026-11-27): the order is the rows' own, changed by dragging. -->
-                            <DataGridTextColumn Header="{DynamicResource Set_ColName}" Binding="{Binding Name}" Width="Auto" MaxWidth="260"
+                            <!-- MaxWidth = the floor of the cap: grows into the room «Значение» does not need (GridColumnFit). -->
+                            <DataGridTextColumn x:Name="ColSlotName" Header="{DynamicResource Set_ColName}" Binding="{Binding Name}" Width="Auto" MaxWidth="260"
                                                 ElementStyle="{StaticResource TruncatedTextStyle}" />
                             <DataGridTextColumn Header="{DynamicResource Set_ColType}" Binding="{Binding KindLabel}" Width="Auto" />
                             <!-- Where the server is (2026-11-27): the ISO badge + «Город, Страна», as in
@@ -256,7 +257,8 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="{DynamicResource Set_ColName}" Binding="{Binding Name}" Width="Auto" MaxWidth="260"
+                            <!-- MaxWidth = the floor of the cap: grows into the room «Путь» does not need (GridColumnFit). -->
+                            <DataGridTextColumn x:Name="ColAppName" Header="{DynamicResource Set_ColName}" Binding="{Binding Name}" Width="Auto" MaxWidth="260"
                                                 ElementStyle="{StaticResource TruncatedTextStyle}" />
                             <DataGridTextColumn Header="{DynamicResource Set_ColPath}" Binding="{Binding DisplayPath}" Width="*"
                                                 ElementStyle="{StaticResource TruncatedTextStyle}" />

@@ -59,6 +59,22 @@ namespace MihomoLauncher.Services
             "teredo", "isatap", "zerotier", "tailscale", "openvpn", "vpn", "pseudo", "wi-fi direct",
         };
 
+        // Of those, the virtual machine / virtual switch ones (2026-12-01). In Windows Sandbox or a VM
+        // the only card is one of these («Microsoft Hyper-V Network Adapter»), and on a PC whose card
+        // is given to a Hyper-V external switch the way out is «vEthernet (…)». Such an adapter IS a
+        // card when it has a default gateway — the same rule the engine itself picks its way out by
+        // (auto-detect-interface follows the default route; «как делают другие»). «vEthernet
+        // (Default Switch)» on a host has none, so it stays out. Once listed it stays (NicHistory),
+        // so a tile bound to it shows its state, not «нет в системе», while the gateway is gone.
+        // Tunnels and other VPNs (the rest of VirtualMarks) never count.
+        private static readonly string[] VmMarks = { "virtual", "hyper-v", "vmware", "virtualbox" };
+
+        private static bool IsVmCard(string desc)
+        {
+            if (!VmMarks.Any(m => desc.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0)) return false;
+            return !VirtualMarks.Except(VmMarks).Any(m => desc.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
         // Cards through which ip.byfox.dev did not answer (MainWindow.NicIps): connected to a
         // network, yet no internet — «Нет интернета».
         private static readonly HashSet<string> _noInternet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -77,28 +93,49 @@ namespace MihomoLauncher.Services
         // address. «Нет интернета» still can: the card works, what is past it does not.
         public static bool Usable(NetCard c) => c != null && c.Present && !c.Disabled && c.Up;
 
-        // A way out that is none of the listed cards — a phone modem, a mobile-broadband card, a
-        // dial-up / PPPoE connection: up, with an IPv4 address, not ours and not virtual. With one
-        // of those Windows still has a network while every Wi-Fi / cable card is down, so a tile
-        // «по умолчанию» must not say «нет сети» (2026-11-19).
+        // A way out that is none of the listed cards: up, with an IPv4 address and a default
+        // gateway, whatever its type and name — only our own tunnel does not count. With one of
+        // those Windows still has a network while no Wi-Fi / cable card works, so a tile «по
+        // умолчанию» must not say «нет сети».
+        //  - 2026-11-19: a phone modem, a mobile-broadband card, a dial-up / PPPoE connection.
+        //  - 2026-12-01: a virtual machine — Windows Sandbox / Hyper-V («Microsoft Hyper-V Network
+        //    Adapter», type Ethernet), VMware. Its only card is virtual, so List() leaves it out, and
+        //    this check used to skip it too (by type, «List() has them», and by the virtual marks):
+        //    the tile said «нет сети» over a working VPN. The same on a PC whose card is given to a
+        //    Hyper-V external switch (the way out is «vEthernet (…)»).
+        // The gateway is what tells a way out from a host-only adapter: «vEthernet (Default Switch)»
+        // on the host is the gateway itself and has none, so it does not count.
         public static bool OtherWayOut()
         {
             try
             {
+                var tun = EngineHealth.TunDevice ?? "";
                 foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
                 {
                     var t = nic.NetworkInterfaceType;
                     if (t == NetworkInterfaceType.Loopback || t == NetworkInterfaceType.Tunnel) continue;
-                    if (t == NetworkInterfaceType.Wireless80211 || t == NetworkInterfaceType.Ethernet
-                        || t == NetworkInterfaceType.GigabitEthernet || t == NetworkInterfaceType.FastEthernetT
-                        || t == NetworkInterfaceType.FastEthernetFx || t == NetworkInterfaceType.Ethernet3Megabit) continue;   // List() has them
                     if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                    // Our own tunnel: it is not a way out, it goes out through one.
+                    if (tun.Length > 0 && string.Equals(nic.Name, tun, StringComparison.OrdinalIgnoreCase)) continue;
                     var desc = (nic.Description ?? "") + " " + (nic.Name ?? "");
-                    if (VirtualMarks.Any(m => desc.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
-                    bool addr = nic.GetIPProperties().UnicastAddresses.Any(a =>
+                    if (desc.IndexOf("meta tunnel", StringComparison.OrdinalIgnoreCase) >= 0
+                        || desc.IndexOf("wintun", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    var ip = nic.GetIPProperties();
+                    bool addr = ip.UnicastAddresses.Any(a =>
                         a?.Address != null && a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
                         && !a.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal));
-                    if (addr) return true;
+                    if (!addr) continue;
+                    bool gw = ip.GatewayAddresses.Any(g =>
+                        g?.Address != null && g.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+                        && !g.Address.ToString().StartsWith("0.", StringComparison.Ordinal));
+                    if (gw) return true;
+                    // The 2026-11-19 rule, kept: a modem / PPPoE that is neither Wi-Fi nor cable and
+                    // not virtual counts by its address alone — a point-to-point link often shows
+                    // no gateway (0.0.0.0).
+                    bool cardType = t == NetworkInterfaceType.Wireless80211 || t == NetworkInterfaceType.Ethernet
+                        || t == NetworkInterfaceType.GigabitEthernet || t == NetworkInterfaceType.FastEthernetT
+                        || t == NetworkInterfaceType.FastEthernetFx || t == NetworkInterfaceType.Ethernet3Megabit;
+                    if (!cardType && !VirtualMarks.Any(m => desc.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0)) return true;
                 }
             }
             catch { return true; }   // can't tell → never claim «нет сети» on a guess
@@ -176,12 +213,19 @@ namespace MihomoLauncher.Services
                                  || t == NetworkInterfaceType.Ethernet3Megabit;
                     if (!wireless && !wired) continue;
                     var desc = (nic.Description ?? "") + " " + (nic.Name ?? "");
-                    if (VirtualMarks.Any(m => desc.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                    bool vm = false;
+                    if (VirtualMarks.Any(m => desc.IndexOf(m, StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        if (!IsVmCard(desc)) continue;
+                        vm = true;
+                    }
 
                     bool up = nic.OperationalStatus == OperationalStatus.Up;
                     bool gw = false;
                     try { gw = up && nic.GetIPProperties().GatewayAddresses.Any(g => g?.Address != null && !g.Address.ToString().StartsWith("0.")); }
                     catch { }
+                    // A virtual machine's card: only with a way out, or listed before (see VmMarks).
+                    if (vm && !gw && !NicHistory.Knows(nic.Id)) continue;
                     var ad = adapters.FirstOrDefault(a => string.Equals(a.Name, nic.Name, StringComparison.OrdinalIgnoreCase));
                     list.Add(new NetCard
                     {

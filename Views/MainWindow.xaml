@@ -146,20 +146,8 @@
                     </ui:Button>
                     <!-- The DNS shield lived here until 2026-08-15 — the launcher no longer
                          picks the machine's resolvers, so there is nothing to toggle. -->
-                    <!-- Live engine log: what the engine blocked and why (rule / kill-switch /
-                         DNS). Opens on demand; the engine only logs verbosely while it's open. -->
-                    <ui:Button x:Name="BtnLog"
-                               VerticalAlignment="Center"
-                               Height="28"
-                               Margin="0,0,6,0"
-                               Padding="8,0"
-                               Appearance="Secondary"
-                               Cursor="Hand"
-                               ToolTip="{DynamicResource Log_Tip}"
-                               Click="OnOpenLog">
-                        <ui:SymbolIcon x:Name="IcoLog" Symbol="TextBulletListSquare24" FontSize="15"
-                                       Foreground="{DynamicResource Theme.TextSecondary}" />
-                    </ui:Button>
+                    <!-- The live-log icon lived here until 2026-11-28: it is «Журнал» in the top
+                         row now (BtnJournal). -->
                     <!-- Light / dark (2026-11-24): the icon shows the theme on screen; click — a
                          menu «Как в Windows / Светлая / Тёмная» (MainWindow.Theme.cs). -->
                     <ui:Button x:Name="BtnTheme"
@@ -304,39 +292,26 @@
                             </ui:Button.Icon>
                         </ui:Button>
 
-                        <!-- "Remote desktop session" safe mode: while the switch is on, the
-                             launcher watches mihomo and force-stops it every 60s it's running,
-                             so a bad VPN config can't lock you out over RDP/AnyDesk. Off by
-                             default. The same switch lives in Settings and the install prompt. -->
-                        <Border x:Name="KillTimerBox"
-                                Background="{DynamicResource Theme.SafeModeBg}"
-                                CornerRadius="6"
-                                Padding="10,0"
-                                VerticalAlignment="Stretch">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <!-- On: a dull red switch (2026-11-22) — the engine is being stopped
-                                     every minute, which is worth seeing, but not shouting. -->
-                                <ui:ToggleSwitch x:Name="SwitchSafeMode" VerticalAlignment="Center"
-                                                 Checked="OnSafeModeToggle" Unchecked="OnSafeModeToggle"
-                                                 Style="{DynamicResource SafeModeToggleSwitchStyle}" />
-                                <!-- Off: the switch + its name. On: the switch + the countdown only
-                                     (UpdateKillTimerUi) — both at once didn't fit the row. -->
-                                <TextBlock x:Name="KillCountdown" Text="1:00" VerticalAlignment="Center"
-                                           FontSize="14" FontWeight="SemiBold" Margin="8,0,4,0"
-                                           Visibility="Collapsed"
-                                           Foreground="{DynamicResource Theme.SafeModeCountdown}" />
-                                <TextBlock x:Name="KillLabel" Text="{DynamicResource Main_KillTimerLabel}" VerticalAlignment="Center"
-                                           FontSize="12.5" Margin="8,0,0,0" Foreground="{DynamicResource Theme.SafeModeLabel}" />
-                                <Border x:Name="KillHelpHit" Width="22" Height="22" CornerRadius="11"
-                                        Background="Transparent" Cursor="Hand" Margin="4,0,0,0"
-                                        ToolTip="{DynamicResource Main_KillTimerHelpTip}"
-                                        MouseLeftButtonUp="OnKillTimerHelp">
-                                    <ui:SymbolIcon Symbol="QuestionCircle24" FontSize="15"
-                                                   Foreground="{DynamicResource Theme.AccentBlue}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                            </StackPanel>
-                        </Border>
+                        <!-- «Журнал» (2026-11-28, in the RDP switch's old place): the live engine
+                             log — what was blocked and why. While some tile conflict nobody has read
+                             yet exists it turns red and says «Конфликт», and a click opens the
+                             «Конфликт URL» tab; reading it there turns it back (SyncJournalButton,
+                             Services/ConflictSeen). -->
+                        <ui:Button x:Name="BtnJournal"
+                                   Style="{StaticResource ActionButtonStyle}"
+                                   Content="{DynamicResource Main_Journal}"
+                                   FontSize="14"
+                                   Padding="14,8"
+                                   Tag="{DynamicResource Theme.AccentSoftHover}"
+                                   ToolTip="{DynamicResource Log_Tip}"
+                                   Click="OnOpenLog">
+                            <ui:Button.Icon>
+                                <ui:SymbolIcon x:Name="IcoJournal" Symbol="TextBulletListSquare24" Foreground="{DynamicResource Theme.TextOnAction}" />
+                            </ui:Button.Icon>
+                        </ui:Button>
+
+                        <!-- Режим RDP left this row on 2026-11-28: while it is on it is a window of its
+                             own, always on top (Views/RdpWindow); the switch is in Settings → Mihomo. -->
                     </WrapPanel>
 
                     <!-- Shown only when the VPN engine (mihomo) isn't installed/set up yet,

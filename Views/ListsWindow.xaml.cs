@@ -49,6 +49,9 @@ namespace MihomoLauncher.Views
             _mode = mode;
             _commit = commit ?? (async change => { await change().ConfigureAwait(true); AppConfigStore.Save(_cfg); });
             DataContext = this;   // header "select all" checkboxes bind to AllXChecked
+            // «Название» grows into the room «Значение» / «Путь» does not need (2026-12-01).
+            GridColumnFit.Attach(GridSlots, ColSlotName, o => o is SlotRow r ? GridColumnFit.Text(GridSlots, r.ValueLabel) + GridColumnFit.CellExtra : 0);
+            GridColumnFit.Attach(GridApps, ColAppName, o => o is AppRow r ? GridColumnFit.Text(GridApps, r.DisplayPath) + GridColumnFit.CellExtra : 0);
 
             bool vpn = mode == Mode.Vpn;
             CardSlots.Visibility = vpn ? Visibility.Visible : Visibility.Collapsed;
@@ -406,7 +409,7 @@ namespace MihomoLauncher.Views
             {
                 try
                 {
-                    var wa = SystemParameters.WorkArea;
+                    var wa = UiHelpers.WorkArea(this);
                     if (center && Owner != null && Owner.ActualWidth > 0)
                         Width = Math.Min(wa.Width, Math.Max(MinWidth, Owner.ActualWidth));
                     if (GridSlots.IsVisible && GridSlots.ActualHeight > 0)

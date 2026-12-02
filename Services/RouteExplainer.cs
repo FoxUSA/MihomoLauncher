@@ -55,6 +55,29 @@ namespace MihomoLauncher.Services
         private static string ConfigPath(AppConfig cfg)
             => System.IO.Path.Combine(AppConfigStore.ResolveMihomoWorkDir(cfg), "config.yaml");
 
+        // The rule lines of the live config.yaml, top to bottom (RuleConflicts: who really comes
+        // first). Cached on the file's write time — asked every 0.7 s by the log window. null = no file.
+        private static string _linesPath;
+        private static DateTime _linesStamp;
+        private static List<string> _lines;
+        public static List<string> LiveRuleLines(AppConfig cfg, out DateTime stamp)
+        {
+            stamp = DateTime.MinValue;
+            try
+            {
+                var path = ConfigPath(cfg);
+                if (!File.Exists(path)) return null;
+                stamp = File.GetLastWriteTimeUtc(path);
+                if (_lines != null && _linesPath == path && _linesStamp == stamp) return _lines;
+                var live = Read(cfg);
+                _lines = live?.Rules;
+                _linesPath = path;
+                _linesStamp = stamp;
+                return _lines;
+            }
+            catch { return null; }
+        }
+
         private static Live Read(AppConfig cfg)
         {
             var path = ConfigPath(cfg);
@@ -214,6 +237,11 @@ namespace MihomoLauncher.Services
             public IPAddress Ip;         // an address, or null
             public int Port;             // 0 = not given
             public string Process;       // null = any program
+            // The program's full path when the question gave one (2026-11-27: the log window's
+            // «Приложение / Процесс / Store» pickers), so a tile's folder or exact-file rule can be
+            // judged; for a folder question, the folder with a trailing backslash (Process = null).
+            public string ProcPath;
+            public string Folder;        // a folder question: "a program from this folder"
             public Live Live;
             public List<string> ResolveRules = new List<string>();   // IP rules that make the engine look the name up
             public string ListLabel;     // the list being read, for those notes
@@ -221,6 +249,8 @@ namespace MihomoLauncher.Services
             public Ctx With(string process) => new Ctx
             {
                 Host = Host, Ip = Ip, Port = Port, Process = process, Live = Live,
+                // A branch on a program by name keeps the folder (it IS a program from it).
+                ProcPath = Folder != null ? ProcPath : null, Folder = Folder,
                 ResolveRules = ResolveRules, Depth = Depth + 1,
             };
         }
@@ -308,6 +338,14 @@ namespace MihomoLauncher.Services
                 {
                     var exe = payload;
                     if (type == "PROCESS-PATH") { try { exe = System.IO.Path.GetFileName(payload); } catch { } }
+                    // A full path in the question: a tile's folder / exact file is judged on it.
+                    if (ctx.ProcPath != null && type == "PROCESS-PATH-REGEX")
+                    {
+                        try { return Regex.IsMatch(ctx.ProcPath, payload, RegexOptions.IgnoreCase) ? Cond.Always(ruleText) : Cond.Never; }
+                        catch { return Cond.Maybe(Loc.T("Ex_WhyProcRegex", payload), ruleText); }
+                    }
+                    if (ctx.ProcPath != null && ctx.Process != null && type == "PROCESS-PATH")
+                        return string.Equals(ctx.ProcPath, payload, StringComparison.OrdinalIgnoreCase) ? Cond.Always(ruleText) : Cond.Never;
                     if (type.EndsWith("-REGEX"))
                     {
                         if (ctx.Process == null) return Cond.Maybe(Loc.T("Ex_WhyProcRegex", payload), ruleText);
@@ -701,7 +739,8 @@ namespace MihomoLauncher.Services
                 bool filtered = live.FakeIpFilter.Any(f => PatternMatch(f, ctx.Host));
                 sb.AppendLine("   " + (filtered ? Loc.T("Ex_FakeIpFiltered", machine) : live.FakeIp ? Loc.T("Ex_FakeIp") : Loc.T("Ex_NoFakeIp", machine)));
             }
-            else sb.AppendLine(Loc.T("Ex_HeadProc", ctx.Process));
+            else if (ctx.Folder != null) sb.AppendLine(Loc.T("Ex_HeadFolder", ctx.Folder));
+            else sb.AppendLine(Loc.T("Ex_HeadProc", ctx.ProcPath ?? ctx.Process));
 
             var branches = Walk(live.Rules, ctx, null);
             var owners = EngineLog.BuildOwnerIndex(cfg);
@@ -729,7 +768,7 @@ namespace MihomoLauncher.Services
                 var body = new StringBuilder();
                 body.Append(b.Uncertain ? Loc.T("Ex_Maybe", b.UncertainWhy) + " " : "").Append(TargetText(live, b.Target));
                 body.Append("\n   ").Append(HowText(live, owners, b, ctx, allName));
-                if (ctx.Process == null || ctx.Host != null)
+                if ((ctx.Process == null && ctx.Folder == null) || ctx.Host != null)
                 {
                     var dns = DnsText(live, b, ctx, machine, own);
                     if (dns.Length > 0) body.Append("\n   ").Append(dns);
@@ -751,6 +790,7 @@ namespace MihomoLauncher.Services
                                                               : string.Join(", ", progs));
                 }
                 else who = ctx.Process != null ? Loc.T("Ex_WhoThis", ctx.Process)
+                         : ctx.Folder != null ? Loc.T(anyProc ? "Ex_WhoFolderOthers" : "Ex_WhoFolder")
                          : anyProc ? Loc.T("Ex_WhoOthers") : Loc.T("Ex_WhoAny");
                 sb.AppendLine("• " + who + ": " + g.Key.Replace("\n", Environment.NewLine));
             }
@@ -780,6 +820,16 @@ namespace MihomoLauncher.Services
             if (q.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && q.IndexOf('/') < 0)
             {
                 try { ctx.Process = System.IO.Path.GetFileName(q); } catch { ctx.Process = q; }
+                if (q.IndexOf('\\') >= 0) ctx.ProcPath = q;
+                return true;
+            }
+            // A folder: "C:\Games\Steam", "D:\", "\\server\share\x" — a program started from it.
+            if (q.IndexOf('/') < 0 && (System.Text.RegularExpressions.Regex.IsMatch(q, @"^[A-Za-z]:\\") || q.StartsWith(@"\\")))
+            {
+                var norm = MihomoConfigBuilder.NormalizeFolder(q);
+                if (norm.Length == 0) return false;
+                ctx.Folder = norm;
+                ctx.ProcPath = norm.EndsWith("\\") ? norm : norm + "\\";
                 return true;
             }
             if (q.IndexOf("://", StringComparison.Ordinal) < 0) q = "http://" + q;
